@@ -6,10 +6,11 @@ import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ShieldCheck, ShieldAlert, Database, HardDrive, BarChart3 } from "lucide-react";
 import type { Layer1FinalOutput, Layer1RiskItem } from "@/lib/api";
-import { getLayer1Output, runLayer2 } from "@/lib/api";
+import { getLayer1Output, getSession, runLayer2 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
+import { NewSessionButton } from "@/components/new-session-button";
 
 type PageState = "loading" | "empty" | "ready" | "error";
 
@@ -20,14 +21,24 @@ export default function Layer1ReportPage() {
     const [layer2Loading, setLayer2Loading] = useState(false);
     const [layer2Error, setLayer2Error] = useState<string | null>(null);
 
-    const uploadedFile = useDiagnosticsStore((s) => s.uploadedFile);
-    const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
+    const sessionId = useDiagnosticsStore((s) => s.sessionId);
     const setLayer2Result = useDiagnosticsStore((s) => s.setLayer2Result);
+    const applySession = useDiagnosticsStore((s) => s.applySession);
+
+    useEffect(() => {
+        window.scrollTo({ top: 0, behavior: "auto" });
+    }, []);
 
     useEffect(() => {
         async function fetchData() {
+            if (!sessionId) {
+                setPageState("empty");
+                return;
+            }
             try {
-                const response = await getLayer1Output();
+                const session = await getSession(sessionId);
+                applySession(session);
+                const response = await getLayer1Output(sessionId);
                 const output = response?.final_output;
                 if (!output || !output.overall_status) {
                     setPageState("empty");
@@ -40,11 +51,11 @@ export default function Layer1ReportPage() {
             }
         }
         fetchData();
-    }, []);
+    }, [applySession, sessionId]);
 
     const handleContinueToLayer2 = async () => {
-        if (!uploadedFile?.filename || !selectedTarget) {
-            setLayer2Error("Layer 2 requires an uploaded file and confirmed target column.");
+        if (!sessionId) {
+            setLayer2Error("No active session.");
             return;
         }
 
@@ -52,8 +63,10 @@ export default function Layer1ReportPage() {
         setLayer2Error(null);
 
         try {
-            const result = await runLayer2(uploadedFile.filename, selectedTarget);
+            const result = await runLayer2(sessionId);
             setLayer2Result(result);
+            const session = await getSession(sessionId);
+            applySession(session);
             router.push("/diagnostics/layer2-report");
         } catch (err) {
             setLayer2Error(err instanceof Error ? err.message : "Layer 2 diagnostics failed");
@@ -137,6 +150,10 @@ export default function Layer1ReportPage() {
 
                 <div className="flex justify-start">
                     <LayerReportTabs />
+                </div>
+
+                <div className="flex justify-start">
+                    <NewSessionButton />
                 </div>
 
                 {/* ── Layer Context Tag ── */}
@@ -290,7 +307,7 @@ export default function Layer1ReportPage() {
                     <Button
                         size="lg"
                         onClick={handleContinueToLayer2}
-                        disabled={layer2Loading || !uploadedFile?.filename || !selectedTarget}
+                        disabled={layer2Loading || !sessionId}
                         className="gap-2 h-12 px-8"
                     >
                         {layer2Loading ? "Running Layer 2..." : "Continue to Layer 2"}

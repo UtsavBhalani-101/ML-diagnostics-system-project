@@ -1,27 +1,37 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { Activity, ShieldAlert, ShieldCheck, Wrench, AlertTriangle } from "lucide-react";
-import { getLayer3Output, runLayer3, type Layer1FinalOutput, type Layer2OutputResponse, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
+import { Activity, AlertTriangle, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
+import { getLayer3Output, getSession, runLayer3, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
+import { NewSessionButton } from "@/components/new-session-button";
 
 type PageState = "loading" | "empty" | "ready";
 
 export default function Layer3ReportPage() {
-    const analysisResult = useDiagnosticsStore((s) => s.analysisResult);
-    const layer2Result = useDiagnosticsStore((s) => s.layer2Result);
+    const sessionId = useDiagnosticsStore((s) => s.sessionId);
     const storedLayer3 = useDiagnosticsStore((s) => s.layer3Result);
     const setLayer3Result = useDiagnosticsStore((s) => s.setLayer3Result);
+    const applySession = useDiagnosticsStore((s) => s.applySession);
 
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer3OutputResponse | null>(storedLayer3);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
     useEffect(() => {
+        window.scrollTo({ top: 0, behavior: "auto" });
+    }, []);
+
+    useEffect(() => {
         async function fetchReport() {
+            if (!sessionId) {
+                setPageState("empty");
+                return;
+            }
+
             if (storedLayer3) {
                 setData(storedLayer3);
                 setPageState("ready");
@@ -29,7 +39,9 @@ export default function Layer3ReportPage() {
             }
 
             try {
-                const persisted = await getLayer3Output();
+                const session = await getSession(sessionId);
+                applySession(session);
+                const persisted = await getLayer3Output(sessionId);
                 setLayer3Result(persisted);
                 setData(persisted);
                 setPageState("ready");
@@ -38,16 +50,8 @@ export default function Layer3ReportPage() {
                 // Fall through to on-demand generation.
             }
 
-            const layer1 = analysisResult?.final_output as Layer1FinalOutput | undefined;
-            const layer2 = layer2Result as Layer2OutputResponse | null;
-
-            if (!layer1 || !layer2) {
-                setPageState("empty");
-                return;
-            }
-
             try {
-                const generated = await runLayer3(layer1, layer2);
+                const generated = await runLayer3(sessionId);
                 setLayer3Result(generated);
                 setData(generated);
                 setPageState("ready");
@@ -58,7 +62,7 @@ export default function Layer3ReportPage() {
         }
 
         fetchReport();
-    }, [analysisResult?.final_output, layer2Result, setLayer3Result, storedLayer3]);
+    }, [applySession, sessionId, setLayer3Result, storedLayer3]);
 
     const grouped = useMemo(() => {
         const recommendations = data?.recommendations ?? [];
@@ -78,7 +82,7 @@ export default function Layer3ReportPage() {
                 <div className="relative z-10 flex flex-col items-center gap-4">
                     <div className="size-12 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
                     <p className="text-muted-foreground font-mono text-sm tracking-wide">
-                        Loading Layer 3 Recommendations…
+                        Loading Layer 3 Recommendations...
                     </p>
                 </div>
             </main>
@@ -103,7 +107,7 @@ export default function Layer3ReportPage() {
                         href={"/diagnostics/layer2-report" as Route}
                         className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/90 transition-colors"
                     >
-                        ← Back to Layer 2
+                        Back to Layer 2
                     </Link>
                 </div>
             </main>
@@ -117,7 +121,7 @@ export default function Layer3ReportPage() {
             <section className="relative z-10 w-full max-w-6xl mx-auto py-14 px-8 flex flex-col gap-10">
                 <div className="flex items-center gap-3 mb-2">
                     <Link href={"/diagnostics" as Route} className="text-muted-foreground hover:text-foreground transition-colors text-base font-mono">
-                        ← Diagnostics
+                        Diagnostics
                     </Link>
                     <span className="text-muted-foreground/40">/</span>
                     <span className="text-base font-mono text-foreground">Layer 3 Report</span>
@@ -125,6 +129,10 @@ export default function Layer3ReportPage() {
 
                 <div className="flex justify-start">
                     <LayerReportTabs />
+                </div>
+
+                <div className="flex justify-start">
+                    <NewSessionButton />
                 </div>
 
                 <div className="mb-1">
@@ -248,23 +256,37 @@ function RecommendationCard({ item, severity }: { item: Layer3Recommendation; se
                     <h4 className="font-semibold text-base">{item.issue}</h4>
                     <p className="text-sm text-muted-foreground font-mono mt-2">{item.recommendation}</p>
                 </div>
-                <span className={`text-sm font-mono px-2.5 py-1 rounded-full shrink-0 ${palette.badgeBg} ${palette.text}`}>
-                    {item.confidence}
-                </span>
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                    <span className={`text-sm font-mono px-2.5 py-1 rounded-full ${palette.badgeBg} ${palette.text}`}>
+                        {item.severity}
+                    </span>
+                    <span className="text-xs font-mono text-muted-foreground uppercase tracking-wide">
+                        {item.confidence} confidence
+                    </span>
+                </div>
             </div>
 
-            {item.affected_columns.length > 0 && (
-                <div className="mt-3 border-t border-white/5 pt-3">
-                    <p className="text-sm text-muted-foreground mb-2">Affected Columns:</p>
-                    <div className="flex flex-wrap gap-2">
-                        {item.affected_columns.map((column) => (
-                            <span key={column} className={`text-sm font-mono px-2.5 py-1 rounded ${palette.badgeBg} ${palette.text}`}>
-                                {column}
-                            </span>
-                        ))}
-                    </div>
+            <div className="mt-3 grid gap-3 border-t border-white/5 pt-3 text-sm">
+                <div>
+                    <p className="text-muted-foreground mb-2">Source:</p>
+                    <p className="font-mono text-foreground">
+                        {item.source.layer} · {item.source.test}
+                    </p>
                 </div>
-            )}
+
+                {item.affected_columns.length > 0 && (
+                    <div>
+                        <p className="text-muted-foreground mb-2">Affected Columns:</p>
+                        <div className="flex flex-wrap gap-2">
+                            {item.affected_columns.map((column) => (
+                                <span key={column} className={`text-sm font-mono px-2.5 py-1 rounded ${palette.badgeBg} ${palette.text}`}>
+                                    {column}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }

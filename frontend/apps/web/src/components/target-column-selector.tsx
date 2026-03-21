@@ -11,6 +11,8 @@ export default function TargetColumnSelector() {
     const suggestedTarget = useDiagnosticsStore((s) => s.suggestedTarget);
     const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
     const targetConfirmed = useDiagnosticsStore((s) => s.targetConfirmed);
+    const sessionId = useDiagnosticsStore((s) => s.sessionId);
+    const setSessionState = useDiagnosticsStore((s) => s.setSessionState);
 
     const setColumns = useDiagnosticsStore((s) => s.setColumns);
     const setSelectedTarget = useDiagnosticsStore((s) => s.setSelectedTarget);
@@ -31,8 +33,13 @@ export default function TargetColumnSelector() {
         }
 
         async function fetchColumns() {
+            if (!sessionId) {
+                setError("No active session.");
+                setLoading(false);
+                return;
+            }
             try {
-                const res = await getDatasetColumns();
+                const res = await getDatasetColumns(sessionId);
                 setColumns(res.columns, res.suggested_target);
                 // Auto-select the suggested target
                 if (res.suggested_target && !selectedTarget) {
@@ -45,7 +52,7 @@ export default function TargetColumnSelector() {
             }
         }
         fetchColumns();
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleSelect = (col: string) => {
         setSelectedTarget(col);
@@ -60,10 +67,15 @@ export default function TargetColumnSelector() {
         setError(null);
 
         try {
-            const res = await setTargetColumn(selectedTarget);
+            if (!sessionId) {
+                throw new Error("No active session.");
+            }
+
+            const res = await setTargetColumn(sessionId, selectedTarget);
             if (res.valid) {
                 setTargetConfirmed(true);
                 setState("target-selected");
+                setSessionState(res.state);
             } else {
                 setError(res.message || "Invalid target column");
             }

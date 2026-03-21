@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -16,6 +16,7 @@ import {
 import {
     getLayer1Output,
     getLayer2Output,
+    getSession,
     runLayer2,
     runLayer3,
     type Layer1FinalOutput,
@@ -27,28 +28,40 @@ import {
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { Button } from "@/components/ui/button";
+import { NewSessionButton } from "@/components/new-session-button";
 
 type PageState = "loading" | "empty" | "ready";
 
 export default function Layer2ReportPage() {
     const router = useRouter();
-    const uploadedFile = useDiagnosticsStore((s) => s.uploadedFile);
-    const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
+    const sessionId = useDiagnosticsStore((s) => s.sessionId);
     const storedLayer2 = useDiagnosticsStore((s) => s.layer2Result);
     const setLayer2Result = useDiagnosticsStore((s) => s.setLayer2Result);
     const setLayer3Result = useDiagnosticsStore((s) => s.setLayer3Result);
+    const applySession = useDiagnosticsStore((s) => s.applySession);
 
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer2OutputResponse | null>(storedLayer2);
     const [layer1Output, setLayer1Output] = useState<Layer1FinalOutput | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+    useEffect(() => {
+        window.scrollTo({ top: 0, behavior: "auto" });
+    }, []);
     const [layer3Loading, setLayer3Loading] = useState(false);
     const [layer3Error, setLayer3Error] = useState<string | null>(null);
 
     useEffect(() => {
         async function fetchReports() {
+            if (!sessionId) {
+                setPageState("empty");
+                return;
+            }
+
             try {
-                const layer1 = await getLayer1Output();
+                const session = await getSession(sessionId);
+                applySession(session);
+                const layer1 = await getLayer1Output(sessionId);
                 setLayer1Output(layer1.final_output);
             } catch {
                 setLayer1Output(null);
@@ -61,7 +74,7 @@ export default function Layer2ReportPage() {
             }
 
             try {
-                const persisted = await getLayer2Output();
+                const persisted = await getLayer2Output(sessionId);
                 setLayer2Result(persisted);
                 setData(persisted);
                 setPageState("ready");
@@ -70,13 +83,8 @@ export default function Layer2ReportPage() {
                 // Fall through to on-demand execution below.
             }
 
-            if (!uploadedFile?.filename || !selectedTarget) {
-                setPageState("empty");
-                return;
-            }
-
             try {
-                const result = await runLayer2(uploadedFile.filename, selectedTarget);
+                const result = await runLayer2(sessionId);
                 setLayer2Result(result);
                 setData(result);
                 setPageState("ready");
@@ -87,10 +95,16 @@ export default function Layer2ReportPage() {
         }
 
         fetchReports();
-    }, [selectedTarget, setLayer2Result, storedLayer2, uploadedFile?.filename]);
+    }, [applySession, sessionId, setLayer2Result, storedLayer2]);
+
     const handleGenerateLayer3 = async () => {
         if (!layer1Output || !data) {
             setLayer3Error("Layer 3 requires both Layer 1 and Layer 2 reports.");
+            return;
+        }
+
+        if (!sessionId) {
+            setLayer3Error("No active session.");
             return;
         }
 
@@ -98,8 +112,10 @@ export default function Layer2ReportPage() {
         setLayer3Error(null);
 
         try {
-            const result = await runLayer3(layer1Output, data);
+            const result = await runLayer3(sessionId);
             setLayer3Result(result);
+            const session = await getSession(sessionId);
+            applySession(session);
             router.push("/diagnostics/layer3-report");
         } catch (err) {
             setLayer3Error(err instanceof Error ? err.message : "Failed to generate Layer 3 recommendations");
@@ -139,7 +155,7 @@ export default function Layer2ReportPage() {
                 <div className="relative z-10 flex flex-col items-center gap-4">
                     <div className="size-12 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
                     <p className="text-muted-foreground font-mono text-sm tracking-wide">
-                        Loading Layer 2 Diagnostics Report…
+                        Loading Layer 2 Diagnostics Report...
                     </p>
                 </div>
             </main>
@@ -164,7 +180,7 @@ export default function Layer2ReportPage() {
                         href={"/diagnostics/layer1-report" as Route}
                         className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/90 transition-colors"
                     >
-                        ← Back to Layer 1
+                        Back to Layer 1
                     </Link>
                 </div>
             </main>
@@ -181,7 +197,7 @@ export default function Layer2ReportPage() {
             <section className="relative z-10 w-full max-w-6xl mx-auto py-14 px-8 flex flex-col gap-10">
                 <div className="flex items-center gap-3 mb-2">
                     <Link href={"/diagnostics" as Route} className="text-muted-foreground hover:text-foreground transition-colors text-base font-mono">
-                        ← Diagnostics
+                        Diagnostics
                     </Link>
                     <span className="text-muted-foreground/40">/</span>
                     <span className="text-base font-mono text-foreground">Layer 2 Report</span>
@@ -189,6 +205,10 @@ export default function Layer2ReportPage() {
 
                 <div className="flex justify-start">
                     <LayerReportTabs />
+                </div>
+
+                <div className="flex justify-start">
+                    <NewSessionButton />
                 </div>
 
                 <div className="mb-1">
@@ -287,7 +307,7 @@ export default function Layer2ReportPage() {
                     <Button
                         size="lg"
                         onClick={handleGenerateLayer3}
-                        disabled={layer3Loading || !layer1Output || !data}
+                        disabled={layer3Loading || !layer1Output || !data || !sessionId}
                         className="gap-2 h-12 px-8"
                     >
                         {layer3Loading ? "Generating Layer 3..." : "Generate Fix Recommendations"}
@@ -424,7 +444,7 @@ function PhaseBCard({ item }: { item: Layer2PhaseBItem }) {
                 <div>
                     <h5 className="font-semibold text-base">{item.message}</h5>
                     <p className="text-sm text-muted-foreground font-mono mt-1">
-                        {(item.columns ?? []).join(" × ")}
+                        {(item.columns ?? []).join(" x ")}
                     </p>
                 </div>
                 <SeverityBadge severity={item.severity} />
@@ -501,11 +521,4 @@ function formatLabel(value: string) {
         .replace(/_/g, " ")
         .replace(/\b\w/g, (match) => match.toUpperCase());
 }
-
-
-
-
-
-
-
 

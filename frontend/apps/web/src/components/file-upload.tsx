@@ -29,6 +29,7 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
     const storedFileSize = useDiagnosticsStore((s) => s.fileSize);
     const storedExtension = useDiagnosticsStore((s) => s.fileExtension);
     const setFileUploadInfo = useDiagnosticsStore((s) => s.setFileUploadInfo);
+    const sessionId = useDiagnosticsStore((s) => s.sessionId);
 
     // Initialize local state from the store (persists across navigations)
     const [status, setStatus] = useState<UploadStatus>(storedStatus);
@@ -39,7 +40,15 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
     const [errorMessage, setErrorMessage] = useState<string>("");
     const [validationResponse, setValidationResponse] = useState<FileValidationResponse | null>(
         storedStatus === "success"
-            ? { is_valid: true, filename: storedFileName, extension: storedExtension, saved: true, error: null }
+            ? {
+                is_valid: true,
+                filename: storedFileName,
+                extension: storedExtension,
+                saved: true,
+                error: null,
+                session_id: sessionId ?? "",
+                state: sessionId ? "DATA_UPLOADED" : "NO_SESSION",
+            }
             : null
     );
     const inputRef = useRef<HTMLInputElement>(null);
@@ -71,7 +80,11 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
         }, 200);
 
         try {
-            const response = await validateFile(file);
+            if (!sessionId) {
+                throw new Error("No active session. Start a new session first.");
+            }
+
+            const response = await validateFile(sessionId, file);
             clearInterval(progressInterval);
             setProgress(100);
             setValidationResponse(response);
