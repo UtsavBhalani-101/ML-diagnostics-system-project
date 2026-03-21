@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, CheckCircle2, ShieldAlert, Sparkles } from "lucide-react";
-import { canRunModel, getLayer5Output, getSession, type Layer5OutputResponse } from "@/lib/api";
+import { canRunModel, getLayer5Output, type Layer5OutputResponse } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { NewSessionButton } from "@/components/new-session-button";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
@@ -13,12 +13,13 @@ type PageState = "loading" | "empty" | "ready";
 
 export default function ModelsPage() {
     const sessionId = useDiagnosticsStore((s) => s.session.session_id);
-    const storedLayer5 = useDiagnosticsStore((s) => s.session.layer5_result);
     const layer4Decision = useDiagnosticsStore((s) => s.session.layer4_result?.final_decision);
-    const applySession = useDiagnosticsStore((s) => s.applySession);
+    const fetchedRef = useRef(false);
 
     const [pageState, setPageState] = useState<PageState>("loading");
-    const [data, setData] = useState<Layer5OutputResponse | null>(storedLayer5);
+    const [data, setData] = useState<Layer5OutputResponse | null>(
+        useDiagnosticsStore.getState().session.layer5_result
+    );
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
     useEffect(() => {
@@ -26,24 +27,26 @@ export default function ModelsPage() {
     }, []);
 
     useEffect(() => {
+        if (fetchedRef.current) return;
+
         async function fetchModels() {
             if (!sessionId) {
                 setPageState("empty");
                 return;
             }
+            fetchedRef.current = true;
 
             try {
-                const session = await getSession(sessionId);
-                applySession(session);
+                const state = useDiagnosticsStore.getState().session;
 
-                if (!canRunModel(session.layer4_result?.final_decision)) {
+                if (!canRunModel(state.layer4_result?.final_decision)) {
                     setErrorMessage("Modeling is disabled due to critical data issues");
                     setPageState("empty");
                     return;
                 }
 
-                if (session.layer5_result) {
-                    setData(session.layer5_result);
+                if (state.layer5_result) {
+                    setData(state.layer5_result);
                     setPageState("ready");
                     return;
                 }
@@ -58,7 +61,7 @@ export default function ModelsPage() {
         }
 
         void fetchModels();
-    }, [applySession, sessionId]);
+    }, [sessionId]);
 
     const decisionTone = useMemo(() => {
         if (!data) {

@@ -14,8 +14,8 @@ export function AnimatedTabs({ tabs }: AnimatedTabsProps) {
     const router = useRouter();
     const pathname = usePathname();
 
-    // Find the active tab based on current pathname
-    const activeTab = tabs.find((tab) => pathname === tab.href)?.label || null;
+    // Find the active tab based on current pathname (startsWith for sub-routes)
+    const activeTab = tabs.find((tab) => pathname.startsWith(tab.href))?.label || null;
 
     useEffect(() => {
         const container = containerRef.current;

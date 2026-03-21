@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { Activity, ArrowRight, Play } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import FileUpload from "@/components/file-upload";
@@ -28,22 +27,6 @@ export default function DiagnosticsPage() {
     const setAnalysisError = useDiagnosticsStore((s) => s.setAnalysisError);
     const applySession = useDiagnosticsStore((s) => s.applySession);
     const { transitionToLayer } = useLayerTransition();
-
-    useEffect(() => {
-        async function restoreSession() {
-            if (!sessionId) {
-                return;
-            }
-            try {
-                const session = await getSession(sessionId);
-                applySession(session);
-            } catch {
-                // Provider handles session recovery globally.
-            }
-        }
-
-        void restoreSession();
-    }, [applySession, sessionId]);
 
     const handleFileValidated = (response: FileValidationResponse) => {
         if (!response.is_valid) {

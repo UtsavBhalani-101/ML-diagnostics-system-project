@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ShieldCheck, ShieldAlert, Database, HardDrive, BarChart3 } from "lucide-react";
 import type { Layer1FinalOutput, Layer1RiskItem } from "@/lib/api";
-import { getLayer1Output, getSession } from "@/lib/api";
+import { getLayer1Output } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
@@ -19,10 +19,9 @@ export default function Layer1ReportPage() {
     const [data, setData] = useState<Layer1FinalOutput | null>(null);
     const [layer2Loading, setLayer2Loading] = useState(false);
     const [layer2Error, setLayer2Error] = useState<string | null>(null);
+    const fetchedRef = useRef(false);
 
     const sessionId = useDiagnosticsStore((s) => s.session.session_id);
-    const storedLayer1 = useDiagnosticsStore((s) => s.session.layer1_result);
-    const applySession = useDiagnosticsStore((s) => s.applySession);
     const { transitionToLayer } = useLayerTransition();
 
     useEffect(() => {
@@ -30,15 +29,18 @@ export default function Layer1ReportPage() {
     }, []);
 
     useEffect(() => {
+        if (fetchedRef.current) return;
+
         async function fetchData() {
             if (!sessionId) {
                 setPageState("empty");
                 return;
             }
+            fetchedRef.current = true;
             try {
-                const session = await getSession(sessionId);
-                applySession(session);
-                const response = storedLayer1 ?? await getLayer1Output(sessionId);
+                // Read from the store snapshot; only call the API as a fallback.
+                const stored = useDiagnosticsStore.getState().session.layer1_result;
+                const response = stored ?? await getLayer1Output(sessionId);
                 const output = response?.final_output;
                 if (!output || !output.overall_status) {
                     setPageState("empty");
@@ -51,7 +53,7 @@ export default function Layer1ReportPage() {
             }
         }
         fetchData();
-    }, [applySession, sessionId, storedLayer1]);
+    }, [sessionId]);
 
     const handleContinueToLayer2 = async () => {
         if (!sessionId) {

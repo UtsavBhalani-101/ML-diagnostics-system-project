@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import {
@@ -15,7 +15,6 @@ import {
 import {
     getLayer1Output,
     getLayer2Output,
-    getSession,
     type Layer1FinalOutput,
     type Layer2OutputResponse,
     type Layer2PhaseAGroup,
@@ -32,12 +31,13 @@ type PageState = "loading" | "empty" | "ready";
 
 export default function Layer2ReportPage() {
     const sessionId = useDiagnosticsStore((s) => s.session.session_id);
-    const storedLayer2 = useDiagnosticsStore((s) => s.session.layer2_result);
-    const applySession = useDiagnosticsStore((s) => s.applySession);
     const { transitionToLayer } = useLayerTransition();
+    const fetchedRef = useRef(false);
 
     const [pageState, setPageState] = useState<PageState>("loading");
-    const [data, setData] = useState<Layer2OutputResponse | null>(storedLayer2);
+    const [data, setData] = useState<Layer2OutputResponse | null>(
+        useDiagnosticsStore.getState().session.layer2_result
+    );
     const [layer1Output, setLayer1Output] = useState<Layer1FinalOutput | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [layer3Loading, setLayer3Loading] = useState(false);
@@ -48,20 +48,23 @@ export default function Layer2ReportPage() {
     }, []);
 
     useEffect(() => {
+        if (fetchedRef.current) return;
+
         async function fetchReports() {
             if (!sessionId) {
                 setPageState("empty");
                 return;
             }
+            fetchedRef.current = true;
 
             try {
-                const session = await getSession(sessionId);
-                applySession(session);
-                const layer1 = session.layer1_result ?? await getLayer1Output(sessionId);
+                // Read from the store; only hit the API as a fallback.
+                const state = useDiagnosticsStore.getState().session;
+                const layer1 = state.layer1_result ?? await getLayer1Output(sessionId);
                 setLayer1Output(layer1.final_output);
 
-                if (session.layer2_result) {
-                    setData(session.layer2_result);
+                if (state.layer2_result) {
+                    setData(state.layer2_result);
                     setPageState("ready");
                     return;
                 }
@@ -76,7 +79,7 @@ export default function Layer2ReportPage() {
         }
 
         void fetchReports();
-    }, [applySession, sessionId]);
+    }, [sessionId]);
 
     const handleGenerateLayer3 = async () => {
         if (!layer1Output || !data) {

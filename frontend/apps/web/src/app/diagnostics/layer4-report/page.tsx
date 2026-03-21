@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from "lucide-react";
-import { canRunModel, getLayer4Output, getSession, type Layer4OutputResponse } from "@/lib/api";
+import { canRunModel, getLayer4Output, type Layer4OutputResponse } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
@@ -15,12 +15,13 @@ type PageState = "loading" | "empty" | "ready";
 
 export default function Layer4ReportPage() {
     const sessionId = useDiagnosticsStore((s) => s.session.session_id);
-    const storedLayer4 = useDiagnosticsStore((s) => s.session.layer4_result);
-    const applySession = useDiagnosticsStore((s) => s.applySession);
     const { transitionToLayer } = useLayerTransition();
+    const fetchedRef = useRef(false);
 
     const [pageState, setPageState] = useState<PageState>("loading");
-    const [data, setData] = useState<Layer4OutputResponse | null>(storedLayer4);
+    const [data, setData] = useState<Layer4OutputResponse | null>(
+        useDiagnosticsStore.getState().session.layer4_result
+    );
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [modelsLoading, setModelsLoading] = useState(false);
     const [modelsError, setModelsError] = useState<string | null>(null);
@@ -30,18 +31,20 @@ export default function Layer4ReportPage() {
     }, []);
 
     useEffect(() => {
+        if (fetchedRef.current) return;
+
         async function fetchReport() {
             if (!sessionId) {
                 setPageState("empty");
                 return;
             }
+            fetchedRef.current = true;
 
             try {
-                const session = await getSession(sessionId);
-                applySession(session);
+                const stored = useDiagnosticsStore.getState().session.layer4_result;
 
-                if (session.layer4_result) {
-                    setData(session.layer4_result);
+                if (stored) {
+                    setData(stored);
                     setPageState("ready");
                     return;
                 }
@@ -56,7 +59,7 @@ export default function Layer4ReportPage() {
         }
 
         void fetchReport();
-    }, [applySession, sessionId]);
+    }, [sessionId]);
 
     if (pageState === "loading") {
         return (

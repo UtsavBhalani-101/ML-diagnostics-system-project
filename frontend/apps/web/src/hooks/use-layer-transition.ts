@@ -41,50 +41,53 @@ export function useLayerTransition() {
             throw new Error("No active session.");
         }
 
-        let session = await refreshSession();
-        const latestState = session.current_state ?? session.state;
-
-        if (options?.execute) {
-            if (!canExecuteLayer(latestState, targetLayer)) {
-                if (canViewLayer(latestState, targetLayer)) {
-                    router.push(layerRoutes[targetLayer]);
-                    return;
-                }
-                throw new Error(
-                    `Invalid transition. ${targetLayer} can only run from ${executionStateByLayer[targetLayer]}.`
-                );
-            }
-
-            if (targetLayer === "models" && !canRunModel(session.layer4_result?.final_decision)) {
-                throw new Error("Modeling is disabled due to critical data issues");
-            }
-
-            if (targetLayer === "layer1") {
-                await runAnalysis(sessionId);
-            } else if (targetLayer === "layer2") {
-                await runLayer2(sessionId);
-            } else if (targetLayer === "layer3") {
-                await runLayer3(sessionId);
-            } else if (targetLayer === "layer4") {
-                await runLayer4(sessionId);
-            } else {
-                await runLayer5(sessionId);
-            }
-
-            session = await refreshSession();
-            const completedState = session.current_state ?? session.state;
-            if (completedState !== completionStateByLayer[targetLayer]) {
-                throw new Error(`Unexpected session state after running ${targetLayer}.`);
+        // ── View-only navigation (no execution) ──
+        // Use the store's current state directly to avoid a server fetch
+        // that triggers the route guard via applySession before we navigate.
+        if (!options?.execute) {
+            if (!canViewLayer(currentState, targetLayer)) {
+                router.push(getRouteForState(currentState));
+                return;
             }
             router.push(layerRoutes[targetLayer]);
             return;
         }
 
-        if (!canViewLayer(latestState, targetLayer)) {
-            router.push(getRouteForState(latestState));
-            return;
+        // ── Execute path: needs a fresh server state ──
+        let session = await refreshSession();
+        const latestState = session.current_state ?? session.state;
+
+        if (!canExecuteLayer(latestState, targetLayer)) {
+            if (canViewLayer(latestState, targetLayer)) {
+                router.push(layerRoutes[targetLayer]);
+                return;
+            }
+            throw new Error(
+                `Invalid transition. ${targetLayer} can only run from ${executionStateByLayer[targetLayer]}.`
+            );
         }
 
+        if (targetLayer === "models" && !canRunModel(session.layer4_result?.final_decision)) {
+            throw new Error("Modeling is disabled due to critical data issues");
+        }
+
+        if (targetLayer === "layer1") {
+            await runAnalysis(sessionId);
+        } else if (targetLayer === "layer2") {
+            await runLayer2(sessionId);
+        } else if (targetLayer === "layer3") {
+            await runLayer3(sessionId);
+        } else if (targetLayer === "layer4") {
+            await runLayer4(sessionId);
+        } else {
+            await runLayer5(sessionId);
+        }
+
+        session = await refreshSession();
+        const completedState = session.current_state ?? session.state;
+        if (completedState !== completionStateByLayer[targetLayer]) {
+            throw new Error(`Unexpected session state after running ${targetLayer}.`);
+        }
         router.push(layerRoutes[targetLayer]);
     }
 

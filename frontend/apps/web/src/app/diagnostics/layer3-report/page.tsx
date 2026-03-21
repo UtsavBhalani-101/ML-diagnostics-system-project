@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ArrowRight, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
-import { getLayer3Output, getSession, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
+import { getLayer3Output, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
@@ -15,12 +15,13 @@ type PageState = "loading" | "empty" | "ready";
 
 export default function Layer3ReportPage() {
     const sessionId = useDiagnosticsStore((s) => s.session.session_id);
-    const storedLayer3 = useDiagnosticsStore((s) => s.session.layer3_result);
-    const applySession = useDiagnosticsStore((s) => s.applySession);
     const { transitionToLayer } = useLayerTransition();
+    const fetchedRef = useRef(false);
 
     const [pageState, setPageState] = useState<PageState>("loading");
-    const [data, setData] = useState<Layer3OutputResponse | null>(storedLayer3);
+    const [data, setData] = useState<Layer3OutputResponse | null>(
+        useDiagnosticsStore.getState().session.layer3_result
+    );
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [layer4Loading, setLayer4Loading] = useState(false);
     const [layer4Error, setLayer4Error] = useState<string | null>(null);
@@ -30,18 +31,20 @@ export default function Layer3ReportPage() {
     }, []);
 
     useEffect(() => {
+        if (fetchedRef.current) return;
+
         async function fetchReport() {
             if (!sessionId) {
                 setPageState("empty");
                 return;
             }
+            fetchedRef.current = true;
 
             try {
-                const session = await getSession(sessionId);
-                applySession(session);
+                const stored = useDiagnosticsStore.getState().session.layer3_result;
 
-                if (session.layer3_result) {
-                    setData(session.layer3_result);
+                if (stored) {
+                    setData(stored);
                     setPageState("ready");
                     return;
                 }
@@ -56,7 +59,7 @@ export default function Layer3ReportPage() {
         }
 
         void fetchReport();
-    }, [applySession, sessionId]);
+    }, [sessionId]);
 
     const grouped = useMemo(() => {
         const recommendations = data?.recommendations ?? [];
