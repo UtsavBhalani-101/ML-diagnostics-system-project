@@ -1,9 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import type { Route } from "next";
+import { useEffect } from "react";
 import { Activity, ArrowRight, Play } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import FileUpload from "@/components/file-upload";
@@ -11,97 +8,86 @@ import TargetColumnSelector from "@/components/target-column-selector";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { NewSessionButton } from "@/components/new-session-button";
-import { createSession, getSession, runAnalysis, type FileValidationResponse } from "@/lib/api";
+import { getSession, resetSession, type FileValidationResponse } from "@/lib/api";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
+import { useLayerTransition } from "@/hooks/use-layer-transition";
 
 export default function DiagnosticsPage() {
-    const router = useRouter();
-    const state = useDiagnosticsStore((s) => s.state);
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
-    const sessionState = useDiagnosticsStore((s) => s.sessionState);
+    const viewState = useDiagnosticsStore((s) => s.viewState);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
+    const sessionState = useDiagnosticsStore((s) => s.session.current_state);
     const uploadedFile = useDiagnosticsStore((s) => s.uploadedFile);
     const validationError = useDiagnosticsStore((s) => s.validationError);
     const analysisError = useDiagnosticsStore((s) => s.analysisError);
     const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
     const targetConfirmed = useDiagnosticsStore((s) => s.targetConfirmed);
 
-    const setState = useDiagnosticsStore((s) => s.setState);
-    const setSessionState = useDiagnosticsStore((s) => s.setSessionState);
+    const setViewState = useDiagnosticsStore((s) => s.setViewState);
     const setUploadedFile = useDiagnosticsStore((s) => s.setUploadedFile);
     const setValidationError = useDiagnosticsStore((s) => s.setValidationError);
     const setAnalysisError = useDiagnosticsStore((s) => s.setAnalysisError);
     const applySession = useDiagnosticsStore((s) => s.applySession);
-    const clearSessionData = useDiagnosticsStore((s) => s.clearSessionData);
-    const bootstrappedRef = useRef(false);
+    const { transitionToLayer } = useLayerTransition();
 
     useEffect(() => {
-        if (bootstrappedRef.current) {
-            return;
-        }
-        bootstrappedRef.current = true;
-
-        async function bootstrap() {
+        async function restoreSession() {
+            if (!sessionId) {
+                return;
+            }
             try {
-                if (sessionId) {
-                    const session = await getSession(sessionId);
-                    applySession(session);
-                    return;
-                }
-
-                const session = await createSession();
+                const session = await getSession(sessionId);
                 applySession(session);
             } catch {
-                clearSessionData();
-                try {
-                    const session = await createSession();
-                    applySession(session);
-                } catch {
-                    // Leave the UI reset if the backend is unavailable.
-                }
+                // Provider handles session recovery globally.
             }
         }
 
-        bootstrap();
-    }, [applySession, clearSessionData, sessionId]);
+        void restoreSession();
+    }, [applySession, sessionId]);
 
     const handleFileValidated = (response: FileValidationResponse) => {
         if (!response.is_valid) {
             setValidationError(response.error || "File validation failed");
-            setState("error");
+            setViewState("error");
             return;
         }
 
         setUploadedFile(response);
-        setSessionState(response.state);
         setValidationError(null);
-        setState("file-uploaded");
-    };
-
-    const handleUploadReset = async () => {
-        clearSessionData();
-        const session = await createSession();
-        applySession(session);
+        setViewState("file-uploaded");
+        void getSession(response.session_id).then(applySession).catch(() => undefined);
     };
 
     const handleRunAnalysis = async () => {
         if (!sessionId) {
             setAnalysisError("No active session.");
-            setState("error");
+            setViewState("error");
             return;
         }
 
-        setState("running");
+        setViewState("running");
         setAnalysisError(null);
 
         try {
-            await runAnalysis(sessionId);
-            const session = await getSession(sessionId);
-            applySession(session);
-            setState("complete");
-            router.push("/diagnostics/layer1-report");
+            await transitionToLayer("layer1", { execute: true });
+            setViewState("complete");
         } catch (err) {
             setAnalysisError(err instanceof Error ? err.message : "Analysis failed");
-            setState("error");
+            setViewState("error");
+        }
+    };
+
+    const handleUploadReset = async () => {
+        if (!sessionId) {
+            return;
+        }
+
+        try {
+            const session = await resetSession(sessionId);
+            applySession(session);
+        } catch {
+            setValidationError("Failed to reset the current session.");
+            setViewState("error");
         }
     };
 
@@ -136,22 +122,22 @@ export default function DiagnosticsPage() {
 
                 <div className="mb-6 flex items-center justify-center gap-3">
                     <AnimatePresence mode="wait">
-                        {state === "idle" && (
+                        {viewState === "idle" && (
                             <StatusBadge key="idle" status="info" message={`Workflow State: ${sessionState}`} />
                         )}
-                        {state === "file-uploaded" && uploadedFile && (
+                        {viewState === "file-uploaded" && uploadedFile && (
                             <StatusBadge key="file-uploaded" status="success" message={`File validated: ${uploadedFile.filename}`} />
                         )}
-                        {state === "target-selected" && selectedTarget && (
+                        {viewState === "target-selected" && selectedTarget && (
                             <StatusBadge key="target-selected" status="success" message={`Target: ${selectedTarget} - ready to analyze`} />
                         )}
-                        {state === "running" && (
+                        {viewState === "running" && (
                             <StatusBadge key="running" status="loading" message="Running Layer 1 analysis..." />
                         )}
-                        {state === "complete" && (
+                        {viewState === "complete" && (
                             <StatusBadge key="complete" status="success" message={`Workflow State: ${sessionState}`} />
                         )}
-                        {state === "error" && (validationError || analysisError) && (
+                        {viewState === "error" && (validationError || analysisError) && (
                             <StatusBadge key="error" status="error" message={validationError || analysisError || "Error occurred"} />
                         )}
                     </AnimatePresence>
@@ -164,8 +150,8 @@ export default function DiagnosticsPage() {
 
                 {showRunButton && (
                     <div className="mt-8 flex flex-col items-center gap-4">
-                        <Button size="lg" onClick={handleRunAnalysis} disabled={state === "running"} className="gap-2 h-12 px-8">
-                            {state === "running" ? (
+                        <Button size="lg" onClick={handleRunAnalysis} disabled={viewState === "running"} className="gap-2 h-12 px-8">
+                            {viewState === "running" ? (
                                 <>
                                     <span className="animate-spin">...</span>
                                     Running Analysis...
@@ -182,45 +168,37 @@ export default function DiagnosticsPage() {
 
                 {sessionState === "LAYER1_DONE" && (
                     <div className="mt-8 flex flex-col items-center gap-4">
-                        <Link href={"/diagnostics/layer1-report" as Route}>
-                            <Button size="lg" className="gap-2 h-12 px-8">
-                                <ArrowRight className="size-5" />
-                                Resume Layer 1
-                            </Button>
-                        </Link>
+                        <Button size="lg" className="gap-2 h-12 px-8" onClick={() => void transitionToLayer("layer1")}>
+                            <ArrowRight className="size-5" />
+                            Resume Layer 1
+                        </Button>
                     </div>
                 )}
 
                 {sessionState === "LAYER2_DONE" && (
                     <div className="mt-8 flex flex-col items-center gap-4">
-                        <Link href={"/diagnostics/layer2-report" as Route}>
-                            <Button size="lg" className="gap-2 h-12 px-8">
-                                <ArrowRight className="size-5" />
-                                Resume Layer 2
-                            </Button>
-                        </Link>
+                        <Button size="lg" className="gap-2 h-12 px-8" onClick={() => void transitionToLayer("layer2")}>
+                            <ArrowRight className="size-5" />
+                            Resume Layer 2
+                        </Button>
                     </div>
                 )}
 
                 {sessionState === "LAYER3_DONE" && (
                     <div className="mt-8 flex flex-col items-center gap-4">
-                        <Link href={"/diagnostics/layer3-report" as Route}>
-                            <Button size="lg" className="gap-2 h-12 px-8">
-                                <ArrowRight className="size-5" />
-                                Resume Layer 3
-                            </Button>
-                        </Link>
+                        <Button size="lg" className="gap-2 h-12 px-8" onClick={() => void transitionToLayer("layer3")}>
+                            <ArrowRight className="size-5" />
+                            Resume Layer 3
+                        </Button>
                     </div>
                 )}
 
                 {sessionState === "LAYER4_DONE" && (
                     <div className="mt-8 flex flex-col items-center gap-4">
-                        <Link href={"/diagnostics/layer4-report" as Route}>
-                            <Button size="lg" className="gap-2 h-12 px-8">
-                                <ArrowRight className="size-5" />
-                                Resume Layer 4
-                            </Button>
-                        </Link>
+                        <Button size="lg" className="gap-2 h-12 px-8" onClick={() => void transitionToLayer("layer4")}>
+                            <ArrowRight className="size-5" />
+                            Resume Layer 4
+                        </Button>
                     </div>
                 )}
 

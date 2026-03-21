@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Target, ChevronDown, CheckCircle, Loader, Search } from "lucide-react";
-import { getDatasetColumns, setTargetColumn } from "@/lib/api";
+import { getDatasetColumns, getSession, setTargetColumn } from "@/lib/api";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 
 export default function TargetColumnSelector() {
@@ -11,13 +11,13 @@ export default function TargetColumnSelector() {
     const suggestedTarget = useDiagnosticsStore((s) => s.suggestedTarget);
     const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
     const targetConfirmed = useDiagnosticsStore((s) => s.targetConfirmed);
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
-    const setSessionState = useDiagnosticsStore((s) => s.setSessionState);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
 
     const setColumns = useDiagnosticsStore((s) => s.setColumns);
     const setSelectedTarget = useDiagnosticsStore((s) => s.setSelectedTarget);
     const setTargetConfirmed = useDiagnosticsStore((s) => s.setTargetConfirmed);
-    const setState = useDiagnosticsStore((s) => s.setState);
+    const setViewState = useDiagnosticsStore((s) => s.setViewState);
+    const applySession = useDiagnosticsStore((s) => s.applySession);
 
     const [isOpen, setIsOpen] = useState(false);
     const [loading, setLoading] = useState(columns.length === 0);
@@ -74,8 +74,9 @@ export default function TargetColumnSelector() {
             const res = await setTargetColumn(sessionId, selectedTarget);
             if (res.valid) {
                 setTargetConfirmed(true);
-                setState("target-selected");
-                setSessionState(res.state);
+                setViewState("target-selected");
+                const session = await getSession(sessionId);
+                applySession(session);
             } else {
                 setError(res.message || "Invalid target column");
             }

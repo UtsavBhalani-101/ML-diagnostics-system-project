@@ -9,7 +9,7 @@ import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 
 export function NewSessionButton() {
     const router = useRouter();
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
     const applySession = useDiagnosticsStore((s) => s.applySession);
     const clearSessionData = useDiagnosticsStore((s) => s.clearSessionData);
 
@@ -25,7 +25,7 @@ export function NewSessionButton() {
         clearSessionData();
         const nextSession = await createSession();
         applySession(nextSession);
-        router.push("/diagnostics");
+        router.replace("/diagnostics");
     };
 
     return (

@@ -1,17 +1,43 @@
 from __future__ import annotations
 
+import json
+import os
 from typing import Any
 
 from Backend.diagnostic_session import DiagnosticSession, SessionState, STATE_ORDER
 
 
 class SessionManager:
-    def __init__(self) -> None:
+    def __init__(self, storage_dir: str = os.path.join("results", "sessions")) -> None:
         self._sessions: dict[str, DiagnosticSession] = {}
+        self._storage_dir = storage_dir
+        os.makedirs(self._storage_dir, exist_ok=True)
+        self._load_sessions()
+
+    def _session_path(self, session_id: str) -> str:
+        return os.path.join(self._storage_dir, f"{session_id}.json")
+
+    def _save_session(self, session: DiagnosticSession) -> None:
+        with open(self._session_path(session.session_id), "w", encoding="utf-8") as session_file:
+            json.dump(session.to_dict(), session_file, indent=2, default=str)
+
+    def _load_sessions(self) -> None:
+        for filename in os.listdir(self._storage_dir):
+            if not filename.endswith(".json"):
+                continue
+            path = os.path.join(self._storage_dir, filename)
+            try:
+                with open(path, "r", encoding="utf-8") as session_file:
+                    payload = json.load(session_file)
+                session = DiagnosticSession.from_dict(payload)
+                self._sessions[session.session_id] = session
+            except (OSError, ValueError, json.JSONDecodeError):
+                continue
 
     def create_session(self) -> DiagnosticSession:
         session = DiagnosticSession()
         self._sessions[session.session_id] = session
+        self._save_session(session)
         return session
 
     def get_session(self, session_id: str) -> DiagnosticSession | None:
@@ -33,6 +59,7 @@ class SessionManager:
         session.layer3_result = None
         session.layer4_result = None
         session.touch()
+        self._save_session(session)
         return session
 
     def transition(self, session: DiagnosticSession, new_state: SessionState, *, allow_same: bool = True) -> DiagnosticSession:
@@ -41,6 +68,7 @@ class SessionManager:
 
         if allow_same and current_rank == target_rank:
             session.touch()
+            self._save_session(session)
             return session
 
         if target_rank < current_rank:
@@ -51,6 +79,7 @@ class SessionManager:
 
         session.state = new_state
         session.touch()
+        self._save_session(session)
         return session
 
     def require_min_state(self, session: DiagnosticSession, required_state: SessionState) -> None:
@@ -70,6 +99,7 @@ class SessionManager:
         session.layer3_result = None
         session.layer4_result = None
         self.transition(session, SessionState.DATA_UPLOADED)
+        self._save_session(session)
         return session
 
     def set_target(self, session: DiagnosticSession, target_column: str) -> DiagnosticSession:
@@ -81,6 +111,7 @@ class SessionManager:
             self.transition(session, SessionState.TARGET_SELECTED)
         else:
             session.touch()
+            self._save_session(session)
         return session
 
     def set_layer_result(self, session: DiagnosticSession, layer_name: str, result: dict[str, Any]) -> DiagnosticSession:
@@ -106,6 +137,7 @@ class SessionManager:
             self.transition(session, SessionState.LAYER4_DONE)
         else:
             raise ValueError(f"Unsupported layer '{layer_name}'.")
+        self._save_session(session)
         return session
 
 

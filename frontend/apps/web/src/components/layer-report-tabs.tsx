@@ -1,49 +1,34 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
-import type { SessionState } from "@/lib/api";
+import { canViewLayer } from "@/lib/diagnostics-flow";
+import { useLayerTransition } from "@/hooks/use-layer-transition";
 
 
 const tabs = [
-    { label: "Layer 1", href: "/diagnostics/layer1-report", minState: "LAYER1_DONE" as SessionState },
-    { label: "Layer 2", href: "/diagnostics/layer2-report", minState: "LAYER1_DONE" as SessionState },
-    { label: "Layer 3", href: "/diagnostics/layer3-report", minState: "LAYER2_DONE" as SessionState },
-    { label: "Layer 4", href: "/diagnostics/layer4-report", minState: "LAYER3_DONE" as SessionState },
+    { label: "Layer 1", href: "/diagnostics/layer1-report", layer: "layer1" as const },
+    { label: "Layer 2", href: "/diagnostics/layer2-report", layer: "layer2" as const },
+    { label: "Layer 3", href: "/diagnostics/layer3-report", layer: "layer3" as const },
+    { label: "Layer 4", href: "/diagnostics/layer4-report", layer: "layer4" as const },
 ];
-
-const stateRank: Record<SessionState, number> = {
-    NO_SESSION: 0,
-    DATA_UPLOADED: 1,
-    TARGET_SELECTED: 2,
-    LAYER1_DONE: 3,
-    LAYER2_DONE: 4,
-    LAYER3_DONE: 5,
-    LAYER4_DONE: 6,
-    MODEL_READY: 7,
-    MODEL_EXECUTED: 8,
-};
 
 
 export function LayerReportTabs() {
-    const router = useRouter();
     const pathname = usePathname();
-    const sessionState = useDiagnosticsStore((s) => s.sessionState);
+    const sessionState = useDiagnosticsStore((s) => s.session.current_state);
+    const { transitionToLayer } = useLayerTransition();
 
     return (
         <div className="relative bg-secondary/50 border border-primary/10 mx-auto flex w-fit items-center rounded-full py-2 px-4 gap-1">
             {tabs.map((tab) => {
                 const isActive = pathname === tab.href;
-                const isAllowed = stateRank[sessionState] >= stateRank[tab.minState];
+                const isAllowed = canViewLayer(sessionState, tab.layer);
 
                 return (
                     <button
                         key={tab.href}
-                        onClick={() => {
-                            if (isAllowed) {
-                                router.push(tab.href);
-                            }
-                        }}
+                        onClick={() => void transitionToLayer(tab.layer)}
                         disabled={!isAllowed}
                         className={[
                             "flex h-8 items-center rounded-full px-3 text-sm font-medium transition-colors",

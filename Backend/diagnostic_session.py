@@ -36,6 +36,21 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def derive_current_layer(state: SessionState) -> str:
+    if state in {
+        SessionState.NO_SESSION,
+        SessionState.DATA_UPLOADED,
+        SessionState.TARGET_SELECTED,
+        SessionState.LAYER1_DONE,
+    }:
+        return "layer1"
+    if state == SessionState.LAYER2_DONE:
+        return "layer2"
+    if state == SessionState.LAYER3_DONE:
+        return "layer3"
+    return "layer4"
+
+
 @dataclass
 class DiagnosticSession:
     session_id: str = field(default_factory=lambda: str(uuid.uuid4()))
@@ -56,6 +71,8 @@ class DiagnosticSession:
         return {
             "session_id": self.session_id,
             "state": self.state.value,
+            "current_state": self.state.value,
+            "current_layer": derive_current_layer(self.state),
             "file_id": self.file_id,
             "target_column": self.target_column,
             "layer1_result": self.layer1_result,
@@ -65,3 +82,18 @@ class DiagnosticSession:
             "created_at": self.created_at,
             "last_updated": self.last_updated,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "DiagnosticSession":
+        return cls(
+            session_id=data.get("session_id") or str(uuid.uuid4()),
+            state=SessionState(data.get("state") or data.get("current_state") or SessionState.NO_SESSION.value),
+            file_id=data.get("file_id"),
+            target_column=data.get("target_column"),
+            layer1_result=data.get("layer1_result"),
+            layer2_result=data.get("layer2_result"),
+            layer3_result=data.get("layer3_result"),
+            layer4_result=data.get("layer4_result"),
+            created_at=data.get("created_at") or now_iso(),
+            last_updated=data.get("last_updated") or now_iso(),
+        )

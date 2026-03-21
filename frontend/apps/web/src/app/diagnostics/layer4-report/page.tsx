@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react";
-import { getLayer4Output, getSession, runLayer4, type Layer4OutputResponse } from "@/lib/api";
+import { getLayer4Output, getSession, type Layer4OutputResponse } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
@@ -12,9 +12,8 @@ import { NewSessionButton } from "@/components/new-session-button";
 type PageState = "loading" | "empty" | "ready";
 
 export default function Layer4ReportPage() {
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
-    const storedLayer4 = useDiagnosticsStore((s) => s.layer4Result);
-    const setLayer4Result = useDiagnosticsStore((s) => s.setLayer4Result);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
+    const storedLayer4 = useDiagnosticsStore((s) => s.session.layer4_result);
     const applySession = useDiagnosticsStore((s) => s.applySession);
 
     const [pageState, setPageState] = useState<PageState>("loading");
@@ -32,37 +31,27 @@ export default function Layer4ReportPage() {
                 return;
             }
 
-            if (storedLayer4) {
-                setData(storedLayer4);
-                setPageState("ready");
-                return;
-            }
-
             try {
                 const session = await getSession(sessionId);
                 applySession(session);
+
+                if (session.layer4_result) {
+                    setData(session.layer4_result);
+                    setPageState("ready");
+                    return;
+                }
+
                 const persisted = await getLayer4Output(sessionId);
-                setLayer4Result(persisted);
                 setData(persisted);
                 setPageState("ready");
-                return;
-            } catch {
-                // Fall through to on-demand generation.
-            }
-
-            try {
-                const generated = await runLayer4(sessionId);
-                setLayer4Result(generated);
-                setData(generated);
-                setPageState("ready");
             } catch (err) {
-                setErrorMessage(err instanceof Error ? err.message : "Failed to generate Layer 4 decision");
+                setErrorMessage(err instanceof Error ? err.message : "Evaluate readiness from the Layer 3 report to continue.");
                 setPageState("empty");
             }
         }
 
-        fetchReport();
-    }, [applySession, sessionId, setLayer4Result, storedLayer4]);
+        void fetchReport();
+    }, [applySession, sessionId]);
 
     if (pageState === "loading") {
         return (

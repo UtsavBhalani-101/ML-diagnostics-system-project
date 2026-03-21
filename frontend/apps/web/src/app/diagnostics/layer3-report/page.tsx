@@ -1,25 +1,23 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ArrowRight, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
-import { getLayer3Output, getSession, runLayer3, runLayer4, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
+import { getLayer3Output, getSession, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
 import { Button } from "@/components/ui/button";
+import { useLayerTransition } from "@/hooks/use-layer-transition";
 
 type PageState = "loading" | "empty" | "ready";
 
 export default function Layer3ReportPage() {
-    const router = useRouter();
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
-    const storedLayer3 = useDiagnosticsStore((s) => s.layer3Result);
-    const setLayer3Result = useDiagnosticsStore((s) => s.setLayer3Result);
-    const setLayer4Result = useDiagnosticsStore((s) => s.setLayer4Result);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
+    const storedLayer3 = useDiagnosticsStore((s) => s.session.layer3_result);
     const applySession = useDiagnosticsStore((s) => s.applySession);
+    const { transitionToLayer } = useLayerTransition();
 
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer3OutputResponse | null>(storedLayer3);
@@ -38,37 +36,27 @@ export default function Layer3ReportPage() {
                 return;
             }
 
-            if (storedLayer3) {
-                setData(storedLayer3);
-                setPageState("ready");
-                return;
-            }
-
             try {
                 const session = await getSession(sessionId);
                 applySession(session);
+
+                if (session.layer3_result) {
+                    setData(session.layer3_result);
+                    setPageState("ready");
+                    return;
+                }
+
                 const persisted = await getLayer3Output(sessionId);
-                setLayer3Result(persisted);
                 setData(persisted);
                 setPageState("ready");
-                return;
-            } catch {
-                // Fall through to on-demand generation.
-            }
-
-            try {
-                const generated = await runLayer3(sessionId);
-                setLayer3Result(generated);
-                setData(generated);
-                setPageState("ready");
             } catch (err) {
-                setErrorMessage(err instanceof Error ? err.message : "Failed to generate Layer 3 recommendations");
+                setErrorMessage(err instanceof Error ? err.message : "Generate Layer 3 from the Layer 2 report to continue.");
                 setPageState("empty");
             }
         }
 
-        fetchReport();
-    }, [applySession, sessionId, setLayer3Result, storedLayer3]);
+        void fetchReport();
+    }, [applySession, sessionId]);
 
     const grouped = useMemo(() => {
         const recommendations = data?.recommendations ?? [];
@@ -91,11 +79,7 @@ export default function Layer3ReportPage() {
         setLayer4Error(null);
 
         try {
-            const result = await runLayer4(sessionId);
-            setLayer4Result(result);
-            const session = await getSession(sessionId);
-            applySession(session);
-            router.push("/diagnostics/layer4-report");
+            await transitionToLayer("layer4", { execute: true });
         } catch (err) {
             setLayer4Error(err instanceof Error ? err.message : "Failed to evaluate readiness");
         } finally {
@@ -322,7 +306,7 @@ function RecommendationCard({ item, severity }: { item: Layer3Recommendation; se
                 <div>
                     <p className="text-muted-foreground mb-2">Source:</p>
                     <p className="font-mono text-foreground">
-                        {item.source.layer} · {item.source.test}
+                        {item.source.layer} - {item.source.test}
                     </p>
                 </div>
 

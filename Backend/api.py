@@ -46,6 +46,8 @@ class FileValidationResponse(BaseModel):
     error: Optional[str] = None
     session_id: str
     state: str
+    current_state: str
+    current_layer: str
 
 
 class SupportedExtensionsResponse(BaseModel):
@@ -56,6 +58,8 @@ class SupportedExtensionsResponse(BaseModel):
 class SessionResponse(BaseModel):
     session_id: str
     state: str
+    current_state: str
+    current_layer: str
     file_id: Optional[str]
     target_column: Optional[str]
     layer1_result: Optional[dict[str, Any]]
@@ -92,11 +96,15 @@ class TargetColumnResponse(BaseModel):
     message: str
     available_columns: Optional[List[str]] = None
     state: str
+    current_state: str
+    current_layer: str
 
 
 class DatasetColumnsResponse(BaseModel):
     session_id: str
     state: str
+    current_state: str
+    current_layer: str
     filename: str
     columns: List[str]
     column_count: int
@@ -104,6 +112,10 @@ class DatasetColumnsResponse(BaseModel):
 
 
 class Layer1OutputResponse(BaseModel):
+    session_id: str
+    state: str
+    current_state: str
+    current_layer: str
     data_loaded: bool
     shape: list[int]
     signals: dict[str, Any]
@@ -113,6 +125,10 @@ class Layer1OutputResponse(BaseModel):
 
 
 class Layer2OutputResponse(BaseModel):
+    session_id: str
+    state: str
+    current_state: str
+    current_layer: str
     overall_status: str
     phase_a: dict[str, Any]
     phase_b: dict[str, Any]
@@ -120,10 +136,18 @@ class Layer2OutputResponse(BaseModel):
 
 
 class Layer3OutputResponse(BaseModel):
+    session_id: str
+    state: str
+    current_state: str
+    current_layer: str
     recommendations: List[dict[str, Any]]
 
 
 class Layer4OutputResponse(BaseModel):
+    session_id: str
+    state: str
+    current_state: str
+    current_layer: str
     final_decision: str
     confidence: str
     reasoning: List[str]
@@ -131,6 +155,17 @@ class Layer4OutputResponse(BaseModel):
 
 def _session_to_response(session: DiagnosticSession) -> SessionResponse:
     return SessionResponse(**session.to_dict())
+
+
+def _payload_with_session(payload: dict[str, Any], session: DiagnosticSession) -> dict[str, Any]:
+    session_data = session.to_dict()
+    return {
+        **payload,
+        "session_id": session_data["session_id"],
+        "state": session_data["state"],
+        "current_state": session_data["current_state"],
+        "current_layer": session_data["current_layer"],
+    }
 
 
 def _require_session(session_id: str) -> DiagnosticSession:
@@ -289,6 +324,8 @@ async def validate_file(
         saved=saved,
         session_id=session.session_id,
         state=session.state.value,
+        current_state=session.state.value,
+        current_layer=session.to_dict()["current_layer"],
     )
 
 
@@ -308,6 +345,8 @@ async def get_dataset_columns(session_id: str) -> DatasetColumnsResponse:
     return DatasetColumnsResponse(
         session_id=session.session_id,
         state=session.state.value,
+        current_state=session.state.value,
+        current_layer=session.to_dict()["current_layer"],
         filename=session.file_id or "",
         columns=columns,
         column_count=len(columns),
@@ -340,6 +379,8 @@ async def set_target_column(request: TargetColumnRequest) -> TargetColumnRespons
             message=f"Target column '{target_col}' found and set successfully.",
             available_columns=None,
             state=session.state.value,
+            current_state=session.state.value,
+            current_layer=session.to_dict()["current_layer"],
         )
 
     lower_columns = {col.lower(): col for col in columns}
@@ -355,6 +396,8 @@ async def set_target_column(request: TargetColumnRequest) -> TargetColumnRespons
             message=f"Target column found as '{actual_col}' (case-insensitive match).",
             available_columns=None,
             state=session.state.value,
+            current_state=session.state.value,
+            current_layer=session.to_dict()["current_layer"],
         )
 
     return TargetColumnResponse(
@@ -363,6 +406,8 @@ async def set_target_column(request: TargetColumnRequest) -> TargetColumnRespons
         message=f"Target column '{target_col}' not found in the dataset. Please choose from available columns.",
         available_columns=columns,
         state=session.state.value,
+        current_state=session.state.value,
+        current_layer=session.to_dict()["current_layer"],
     )
 
 
@@ -378,7 +423,7 @@ async def run_analysis(request: SessionRequest) -> Layer1OutputResponse:
         session_manager.set_layer_result(session, "layer1", result)
         with open(_layer_output_path("layer_1", session.session_id), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=4, default=str)
-        return Layer1OutputResponse(**result)
+        return Layer1OutputResponse(**_payload_with_session(result, session))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -391,7 +436,7 @@ async def get_layer1_output(session_id: str) -> Layer1OutputResponse:
     _enforce_min_state(session, SessionState.LAYER1_DONE)
 
     if session.layer1_result is not None:
-        return Layer1OutputResponse(**session.layer1_result)
+        return Layer1OutputResponse(**_payload_with_session(session.layer1_result, session))
 
     output_path = _layer_output_path("layer_1", session.session_id)
     if not os.path.exists(output_path):
@@ -401,7 +446,7 @@ async def get_layer1_output(session_id: str) -> Layer1OutputResponse:
         output_data = json.load(f)
     session.layer1_result = output_data
     session.touch()
-    return Layer1OutputResponse(**output_data)
+    return Layer1OutputResponse(**_payload_with_session(output_data, session))
 
 
 @app.post("/diagnostics/layer2", response_model=Layer2OutputResponse)
@@ -418,7 +463,7 @@ async def run_layer2_diagnostics(request: SessionRequest) -> Layer2OutputRespons
         session_manager.set_layer_result(session, "layer2", result)
         with open(_layer_output_path("layer_2", session.session_id), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=4, default=str)
-        return Layer2OutputResponse(**result)
+        return Layer2OutputResponse(**_payload_with_session(result, session))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -431,7 +476,7 @@ async def get_layer2_output(session_id: str) -> Layer2OutputResponse:
     _enforce_min_state(session, SessionState.LAYER2_DONE)
 
     if session.layer2_result is not None:
-        return Layer2OutputResponse(**session.layer2_result)
+        return Layer2OutputResponse(**_payload_with_session(session.layer2_result, session))
 
     output_path = _layer_output_path("layer_2", session.session_id)
     if not os.path.exists(output_path):
@@ -441,7 +486,7 @@ async def get_layer2_output(session_id: str) -> Layer2OutputResponse:
         output_data = json.load(f)
     session.layer2_result = output_data
     session.touch()
-    return Layer2OutputResponse(**output_data)
+    return Layer2OutputResponse(**_payload_with_session(output_data, session))
 
 
 @app.post("/diagnostics/layer3", response_model=Layer3OutputResponse)
@@ -457,7 +502,7 @@ async def run_layer3_diagnostics(request: SessionRequest) -> Layer3OutputRespons
         session_manager.set_layer_result(session, "layer3", output)
         with open(_layer_output_path("layer_3", session.session_id), "w", encoding="utf-8") as f:
             json.dump(output, f, indent=4, default=str)
-        return Layer3OutputResponse(**output)
+        return Layer3OutputResponse(**_payload_with_session(output, session))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -470,7 +515,7 @@ async def get_layer3_output(session_id: str) -> Layer3OutputResponse:
     _enforce_min_state(session, SessionState.LAYER3_DONE)
 
     if session.layer3_result is not None:
-        return Layer3OutputResponse(**session.layer3_result)
+        return Layer3OutputResponse(**_payload_with_session(session.layer3_result, session))
 
     output_path = _layer_output_path("layer_3", session.session_id)
     if not os.path.exists(output_path):
@@ -480,7 +525,7 @@ async def get_layer3_output(session_id: str) -> Layer3OutputResponse:
         output_data = json.load(f)
     session.layer3_result = output_data
     session.touch()
-    return Layer3OutputResponse(**output_data)
+    return Layer3OutputResponse(**_payload_with_session(output_data, session))
 
 
 @app.post("/diagnostics/layer4", response_model=Layer4OutputResponse)
@@ -496,7 +541,7 @@ async def run_layer4_decision(request: SessionRequest) -> Layer4OutputResponse:
         session_manager.set_layer_result(session, "layer4", output)
         with open(_layer_output_path("layer_4", session.session_id), "w", encoding="utf-8") as f:
             json.dump(output, f, indent=4, default=str)
-        return Layer4OutputResponse(**output)
+        return Layer4OutputResponse(**_payload_with_session(output, session))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -509,7 +554,7 @@ async def get_layer4_output(session_id: str) -> Layer4OutputResponse:
     _enforce_min_state(session, SessionState.LAYER4_DONE)
 
     if session.layer4_result is not None:
-        return Layer4OutputResponse(**session.layer4_result)
+        return Layer4OutputResponse(**_payload_with_session(session.layer4_result, session))
 
     output_path = _layer_output_path("layer_4", session.session_id)
     if not os.path.exists(output_path):
@@ -519,4 +564,4 @@ async def get_layer4_output(session_id: str) -> Layer4OutputResponse:
         output_data = json.load(f)
     session.layer4_result = output_data
     session.touch()
-    return Layer4OutputResponse(**output_data)
+    return Layer4OutputResponse(**_payload_with_session(output_data, session))

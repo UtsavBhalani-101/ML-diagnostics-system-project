@@ -1,29 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ShieldCheck, ShieldAlert, Database, HardDrive, BarChart3 } from "lucide-react";
 import type { Layer1FinalOutput, Layer1RiskItem } from "@/lib/api";
-import { getLayer1Output, getSession, runLayer2 } from "@/lib/api";
+import { getLayer1Output, getSession } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
+import { useLayerTransition } from "@/hooks/use-layer-transition";
 
 type PageState = "loading" | "empty" | "ready" | "error";
 
 export default function Layer1ReportPage() {
-    const router = useRouter();
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer1FinalOutput | null>(null);
     const [layer2Loading, setLayer2Loading] = useState(false);
     const [layer2Error, setLayer2Error] = useState<string | null>(null);
 
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
-    const setLayer2Result = useDiagnosticsStore((s) => s.setLayer2Result);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
+    const storedLayer1 = useDiagnosticsStore((s) => s.session.layer1_result);
     const applySession = useDiagnosticsStore((s) => s.applySession);
+    const { transitionToLayer } = useLayerTransition();
 
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: "auto" });
@@ -38,7 +38,7 @@ export default function Layer1ReportPage() {
             try {
                 const session = await getSession(sessionId);
                 applySession(session);
-                const response = await getLayer1Output(sessionId);
+                const response = storedLayer1 ?? await getLayer1Output(sessionId);
                 const output = response?.final_output;
                 if (!output || !output.overall_status) {
                     setPageState("empty");
@@ -51,7 +51,7 @@ export default function Layer1ReportPage() {
             }
         }
         fetchData();
-    }, [applySession, sessionId]);
+    }, [applySession, sessionId, storedLayer1]);
 
     const handleContinueToLayer2 = async () => {
         if (!sessionId) {
@@ -63,11 +63,7 @@ export default function Layer1ReportPage() {
         setLayer2Error(null);
 
         try {
-            const result = await runLayer2(sessionId);
-            setLayer2Result(result);
-            const session = await getSession(sessionId);
-            applySession(session);
-            router.push("/diagnostics/layer2-report");
+            await transitionToLayer("layer2", { execute: true });
         } catch (err) {
             setLayer2Error(err instanceof Error ? err.message : "Layer 2 diagnostics failed");
         } finally {

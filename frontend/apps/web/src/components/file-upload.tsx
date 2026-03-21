@@ -29,7 +29,7 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
     const storedFileSize = useDiagnosticsStore((s) => s.fileSize);
     const storedExtension = useDiagnosticsStore((s) => s.fileExtension);
     const setFileUploadInfo = useDiagnosticsStore((s) => s.setFileUploadInfo);
-    const sessionId = useDiagnosticsStore((s) => s.sessionId);
+    const sessionId = useDiagnosticsStore((s) => s.session.session_id);
 
     // Initialize local state from the store (persists across navigations)
     const [status, setStatus] = useState<UploadStatus>(storedStatus);
@@ -48,6 +48,8 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
                 error: null,
                 session_id: sessionId ?? "",
                 state: sessionId ? "DATA_UPLOADED" : "NO_SESSION",
+                current_state: sessionId ? "DATA_UPLOADED" : "NO_SESSION",
+                current_layer: "layer1",
             }
             : null
     );
