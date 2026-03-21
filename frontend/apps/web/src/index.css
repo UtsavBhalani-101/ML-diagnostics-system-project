@@ -1,0 +1,152 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ============================================
+   ML DIAGNOSTIC SYSTEM - Design System
+   ============================================ */
+
+:root {
+  --primary: #135bec;
+  --background-light: #f6f6f8;
+  --background-dark: #000000;
+  --charcoal: #000000;
+  --surface: #0a0a0a;
+
+  --background: var(--background-light);
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --border: rgba(0, 0, 0, 0.05);
+  --muted: #64748b;
+  --muted-foreground: #64748b;
+  --ring: var(--primary);
+  --radius: 0.25rem;
+}
+
+.dark {
+  --background: var(--background-dark);
+  --foreground: #ffffff;
+  --card: var(--surface);
+  --card-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.05);
+  --muted: #94a3b8;
+  --muted-foreground: #94a3b8;
+}
+
+@theme inline {
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --color-primary: var(--primary);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-ring: var(--ring);
+
+  --color-background-light: var(--background-light);
+  --color-background-dark: var(--background-dark);
+  --color-charcoal: var(--charcoal);
+  --color-surface: var(--surface);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-full: 9999px;
+}
+
+/* Hide Scrollbar - but keep scroll functionality */
+html {
+  scrollbar-width: none;
+  /* Firefox */
+  -ms-overflow-style: none;
+  /* IE and Edge */
+}
+
+::-webkit-scrollbar {
+  display: none;
+  /* Chrome, Safari, Opera */
+}
+
+/* Grid Pattern Background */
+.bg-grid-pattern {
+  background-size: 40px 40px;
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+}
+
+/* Staging Module Gradient */
+.staging-module {
+  background: radial-gradient(circle at center, rgba(30, 35, 47, 0.4) 0%, transparent 100%);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background-light dark:bg-background-dark text-slate-900 dark:text-white antialiased overflow-x-hidden;
+    font-family: "Space Grotesk", system-ui, sans-serif;
+  }
+
+  html {
+    @apply scroll-smooth;
+  }
+
+  ::selection {
+    @apply bg-primary/30 text-white;
+  }
+}
+
+/* Status Indicator Animation */
+@keyframes ping {
+
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+.animate-ping {
+  animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Button Shine Effect */
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shine::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  height: 100%;
+  width: 100%;
+  justify-content: center;
+  transform: skew(-12deg) translateX(-100%);
+  transition: transform 1s;
+}
+
+.btn-shine:hover::before {
+  transform: skew(-12deg) translateX(100%);
+}
+
+.btn-shine::before {
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.2), transparent);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
