@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
-import { Activity, AlertTriangle, ShieldCheck, ShieldAlert, ChevronDown, Database, HardDrive, BarChart3 } from "lucide-react";
+import { Activity, AlertTriangle, ShieldCheck, ShieldAlert, Database, HardDrive, BarChart3 } from "lucide-react";
 import type { Layer1FinalOutput, Layer1RiskItem } from "@/lib/api";
 import { getLayer1Output, runLayer2 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,6 @@ export default function Layer1ReportPage() {
     const router = useRouter();
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer1FinalOutput | null>(null);
-    const [passedOpen, setPassedOpen] = useState(false);
     const [layer2Loading, setLayer2Loading] = useState(false);
     const [layer2Error, setLayer2Error] = useState<string | null>(null);
 
@@ -261,30 +260,17 @@ export default function Layer1ReportPage() {
 
                 {/* ══════ 6. Passed Checks (Collapsible) ══════ */}
                 {noIssues.length > 0 && (
-                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 overflow-hidden">
-                        <button
-                            onClick={() => setPassedOpen(!passedOpen)}
-                            className="w-full flex items-center justify-between px-7 py-5 text-left hover:bg-emerald-500/5 transition-colors cursor-pointer"
-                        >
-                            <span className="flex items-center gap-2.5 text-base font-semibold">
-                                <ShieldCheck className="size-5 text-emerald-400" />
-                                Passed Checks ({noIssues.length})
-                            </span>
-                            <ChevronDown className={`size-5 text-emerald-400 transition-transform duration-200 ${passedOpen ? "rotate-180" : ""}`} />
-                        </button>
-                        {passedOpen && (
-                            <div className="px-7 pb-5 space-y-3">
-                                {noIssues.map((item, i) => (
-                                    <div key={item.id ?? i} className="flex items-start gap-3 py-2.5 border-t border-emerald-500/10 first:border-0">
-                                        <div className="size-2.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                                        <div>
-                                            <p className="text-base font-medium">{safe(item.check_name)}</p>
-                                            <p className="text-sm text-muted-foreground font-mono mt-0.5">{safe(item.title)}</p>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                    <div>
+                        <h3 className="text-xl font-semibold mb-5 flex items-center gap-2.5">
+                            <ShieldCheck className="size-6 text-emerald-400" />
+                            Passed Checks
+                            <span className="text-sm font-mono bg-emerald-500/15 text-emerald-400 px-2.5 py-0.5 rounded-full ml-1">{noIssues.length}</span>
+                        </h3>
+                        <div className="grid gap-4">
+                            {noIssues.map((item, i) => (
+                                <PassedCheckCard key={item.id ?? i} item={item} />
+                            ))}
+                        </div>
                     </div>
                 )}
 
@@ -360,10 +346,18 @@ function RiskCard({ risk, severity }: { risk: Layer1RiskItem; severity: "critica
                 </span>
             </div>
 
-            <div className="flex flex-wrap gap-4 text-sm font-mono text-muted-foreground">
-                <span>Metric: <span className={`font-medium ${accentText}`}>{safe(risk.metric)}</span></span>
-                {risk.risk_code && <span>Code: {risk.risk_code}</span>}
-            </div>
+            {risk.metric && (
+                <div className="mt-3 border-t border-white/5 pt-3">
+                    <p className="text-sm text-muted-foreground mb-2">Metrics:</p>
+                    <MetricList metric={risk.metric} accentText={accentText} />
+                </div>
+            )}
+
+            {risk.risk_code && (
+                <div className="mt-3 text-sm font-mono text-muted-foreground">
+                    Code: <span className={accentText}>{risk.risk_code}</span>
+                </div>
+            )}
 
             {/* Details from info */}
             {typeof risk.info?.details === "string" ? (
@@ -401,4 +395,88 @@ function RiskCard({ risk, severity }: { risk: Layer1RiskItem; severity: "critica
             )}
         </div>
     );
+}
+
+function PassedCheckCard({ item }: { item: Layer1RiskItem }) {
+    return (
+        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-6">
+            <div className="flex items-start justify-between gap-4 mb-3">
+                <div className="flex-1 min-w-0">
+                    <h4 className="font-semibold text-base text-emerald-50">{formatValue(item.check_name, "Unnamed Check")}</h4>
+                    <p className="text-sm text-muted-foreground font-mono mt-1">{formatValue(item.title)}</p>
+                </div>
+                <span className="text-sm font-mono px-2.5 py-1 rounded-full shrink-0 bg-emerald-500/15 text-emerald-400">
+                    SAFE
+                </span>
+            </div>
+
+            {item.metric && (
+                <div className="mt-3 border-t border-white/5 pt-3">
+                    <p className="text-sm text-muted-foreground mb-2">Metrics:</p>
+                    <MetricList metric={item.metric} accentText="text-emerald-400" />
+                </div>
+            )}
+        </div>
+    );
+}
+
+function MetricList({
+    metric,
+    accentText,
+}: {
+    metric: Record<string, unknown> | string | number;
+    accentText: string;
+}) {
+    if (typeof metric === "string" || typeof metric === "number") {
+        return <p className={`text-sm font-mono ${accentText}`}>{String(metric)}</p>;
+    }
+
+    const entries = Object.entries(metric);
+
+    if (entries.length === 0) {
+        return <p className="text-sm font-mono text-muted-foreground">N/A</p>;
+    }
+
+    return (
+        <div className="grid gap-2">
+            {entries.map(([key, value]) => (
+                <div key={key} className="flex flex-wrap gap-2 text-sm font-mono text-muted-foreground">
+                    <span>{formatMetricKey(key)}:</span>
+                    <span className={accentText}>{formatMetricValue(value)}</span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function formatMetricKey(key: string) {
+    return key
+        .replace(/_/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatMetricValue(value: unknown): string {
+    if (typeof value === "number") {
+        return Number.isInteger(value) ? String(value) : value.toFixed(4).replace(/\.?0+$/, "");
+    }
+
+    if (typeof value === "string") {
+        return value;
+    }
+
+    if (Array.isArray(value)) {
+        return value.map((item) => formatMetricValue(item)).join(", ");
+    }
+
+    if (value && typeof value === "object") {
+        return Object.entries(value as Record<string, unknown>)
+            .map(([key, nested]) => `${formatMetricKey(key)}: ${formatMetricValue(nested)}`)
+            .join(" | ");
+    }
+
+    return "N/A";
+}
+
+function formatValue(value: unknown, fallback: string = "N/A") {
+    return value !== null && value !== undefined && value !== "" ? String(value) : fallback;
 }
