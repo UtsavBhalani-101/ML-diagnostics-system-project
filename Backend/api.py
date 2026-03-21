@@ -76,7 +76,7 @@ class Layer1OutputResponse(BaseModel):
     data_loaded: bool = Field(..., description="Whether the data was successfully loaded")
     shape: list[int] = Field(..., description="Shape of the dataset [rows, columns]")
     signals: dict[str, Any] = Field(..., description="Signal metrics from Layer 1 analysis")
-    logic: dict[str, Any] = Field(..., description="Logic analysis results")
+    logic: list[dict[str, Any]] = Field(..., description="Logic analysis results")
     final_output: dict[str, Any] = Field(..., description="Formatted output for frontend display")
     status: str = Field(..., description="Status of the pipeline execution")
 

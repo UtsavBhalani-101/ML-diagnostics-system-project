@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import traceback
+from dataclasses import asdict
 from engine.Layer_1 import signals
 from engine.Layer_1 import logic
 from engine.Layer_1.formatter import format_final_output
@@ -27,56 +28,70 @@ def convert_numpy_types(obj):
         return obj
 
 
-def run_pipeline(file_path):
+def run_pipeline(file_path: str) -> dict:
     """
     Run the full Layer 1 diagnostic pipeline.
-    
+
     Layer 1 always analyzes the ENTIRE DataFrame (all columns).
-    Target column specification has no effect on Layer 1 output.
-    
+
     Args:
         file_path: Path to the dataset file
-    
+
     Returns:
-        Dictionary with pipeline results (JSON-serializable)
+        Dictionary with pipeline results (JSON-serializable), containing:
+            - data_loaded (bool)
+            - shape (list[int])
+            - signals (dict)
+            - logic (list of test result dicts)
+            - final_output (dict)
+            - status (str)
     """
     results = {}
-    
+
     try:
-        # 1. Load the data using universal loader (supports all formats)
+        # 1. Load the data
         df = load_dataframe_from_file(file_path)
-        results['data_loaded'] = True
-        results['shape'] = df.shape
-        
-        # 2. Execute Signal Extraction
-        signal_output = signals.run_signals_extraction(df)
-        results['signals'] = signal_output
-        
-        # 3. Execute Logic Analysis
-        diagnostics = logic.run_logic_extraction(df, signal_output)
-        results['logic'] = diagnostics
-        
-        # Convert numpy types to native Python types for JSON serialization
+        results["data_loaded"] = True
+        results["shape"] = list(df.shape)
+
+        # 2. Signal Extraction
+        signal_output = signals.run_signal_extraction(df)
+        results["signals"] = signal_output
+
+        # 3. Logic Analysis — returns list[TestResult]
+        test_results = logic.run_logic_extraction(signal_output)
+
+        # Serialize dataclasses to plain dicts
+        results["logic"] = [asdict(r) for r in test_results]
+
+        # Convert any remaining numpy types
         results = convert_numpy_types(results)
-        
+
         # 4. Format final output for frontend
-        final_output = format_final_output(results)
-        results['final_output'] = final_output
-        
-        results['status'] = 'success'
-        
+        results["final_output"] = format_final_output(results)
+
+        results["status"] = "success"
         return results
-        
+
     except Exception as e:
         traceback.print_exc()
-        return {"status": "error", "message": str(e)}
+        return {
+            "data_loaded": False,
+            "shape": [0, 0],
+            "signals": {},
+            "logic": [],
+            "final_output": {},
+            "status": "error",
+            "message": str(e),
+        }
 
 
 if __name__ == "__main__":
-    # Test with a sample path if run directly
     import sys
     if len(sys.argv) > 1:
         result = run_pipeline(sys.argv[1])
-        print(f"\nPipeline result: {result.get('status')}")
+        print(f"\nPipeline status: {result.get('status')}")
+        for test in result.get("logic", []):
+            print(f"  [{test['status']}] {test['test']}: {test['message']}")
     else:
         print("Usage: python pipeline.py <path_to_csv>")
