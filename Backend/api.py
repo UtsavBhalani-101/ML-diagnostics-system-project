@@ -13,6 +13,7 @@ from typing import Optional, Any, List
 from Backend.file_support_check import validate_and_load, get_supported_extensions, load_dataframe_from_file
 from engine.Layer_1.pipeline import run_pipeline
 from engine.Layer_2.run_layer_2 import run_layer_2
+from engine.Layer_3.recommendations import generate_layer_3_recommendations
 
 
 # ============================================================
@@ -26,10 +27,12 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 RESULTS_DIR = "results"
 os.makedirs(os.path.join(RESULTS_DIR, "layer_1"), exist_ok=True)
 os.makedirs(os.path.join(RESULTS_DIR, "layer_2"), exist_ok=True)
+os.makedirs(os.path.join(RESULTS_DIR, "layer_3"), exist_ok=True)
 
 # Path to Layer 1 pipeline output
 LAYER1_OUTPUT_PATH = os.path.join(RESULTS_DIR, "layer_1", "output.json")
 LAYER2_OUTPUT_PATH = os.path.join(RESULTS_DIR, "layer_2", "output.json")
+LAYER3_OUTPUT_PATH = os.path.join(RESULTS_DIR, "layer_3", "output.json")
 
 # Session state to track valid file upload and target column
 # In a production app, this would use proper session management or database
@@ -145,6 +148,17 @@ class Layer2Response(BaseModel):
     phase_a: dict[str, Any] = Field(..., description="Column-wise diagnostics grouped by dtype")
     phase_b: dict[str, Any] = Field(..., description="Feature-feature and feature-target findings")
     summary: dict[str, List[dict[str, Any]]] = Field(..., description="Findings grouped by severity")
+
+
+class Layer3Request(BaseModel):
+    """Input schema for generating Layer 3 recommendations."""
+    layer1: dict[str, Any] = Field(..., description="Layer 1 final report payload")
+    layer2: dict[str, Any] = Field(..., description="Layer 2 report payload")
+
+
+class Layer3Response(BaseModel):
+    """Output schema for Layer 3 recommendations."""
+    recommendations: List[dict[str, Any]] = Field(..., description="Actionable recommendations grouped as flat list")
 
 
 # ============================================================
@@ -270,7 +284,10 @@ async def home():
             "POST /set-target-column": "Set the target column for analysis",
             "POST /run-analysis": "Run Layer 1 analysis on uploaded file",
             "GET /layer-1-output": "Get Layer 1 analysis results",
-            "POST /diagnostics/layer2": "Run Layer 2 feature diagnostics"
+            "POST /diagnostics/layer2": "Run Layer 2 feature diagnostics",
+            "GET /layer-2-output": "Get Layer 2 diagnostics results",
+            "POST /diagnostics/layer3": "Generate Layer 3 fix recommendations",
+            "GET /layer-3-output": "Get Layer 3 recommendations"
         },
         "workflow": [
             "1. Upload a file using POST /validate-file",
@@ -278,7 +295,8 @@ async def home():
             "3. Set target column using POST /set-target-column",
             "4. Run analysis using POST /run-analysis",
             "5. View results using GET /layer-1-output",
-            "6. Run Layer 2 using POST /diagnostics/layer2"
+            "6. Run Layer 2 using POST /diagnostics/layer2",
+            "7. Generate Layer 3 using POST /diagnostics/layer3"
         ]
     }
 
@@ -631,4 +649,65 @@ async def get_layer2_output() -> Layer2Response:
         raise HTTPException(
             status_code=500,
             detail=f"Failed to read Layer 2 output: {str(e)}"
+        )
+
+
+@app.post(
+    "/diagnostics/layer3",
+    response_model=Layer3Response,
+    responses={
+        200: {"model": Layer3Response, "description": "Layer 3 recommendations generated successfully"},
+        400: {"model": ErrorResponse, "description": "Invalid Layer 1 or Layer 2 payload"}
+    },
+    summary="Generate Layer 3 recommendations",
+    description="Converts Layer 1 and Layer 2 findings into actionable, non-destructive fix recommendations."
+)
+async def run_layer3_diagnostics(request: Layer3Request) -> Layer3Response:
+    try:
+        output = generate_layer_3_recommendations(request.layer1, request.layer2)
+
+        with open(LAYER3_OUTPUT_PATH, "w", encoding="utf-8") as f:
+            json.dump(output, f, indent=4, default=str)
+
+        return Layer3Response(**output)
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Layer 3 recommendation generation failed: {str(e)}"
+        )
+
+
+@app.get(
+    "/layer-3-output",
+    response_model=Layer3Response,
+    responses={
+        200: {"model": Layer3Response, "description": "Layer 3 recommendations"},
+        404: {"model": ErrorResponse, "description": "Layer 3 output file not found"}
+    },
+    summary="Get Layer 3 recommendations output",
+    description="Returns the latest saved Layer 3 recommendations."
+)
+async def get_layer3_output() -> Layer3Response:
+    try:
+        if not os.path.exists(LAYER3_OUTPUT_PATH):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Layer 3 output file not found at: {LAYER3_OUTPUT_PATH}"
+            )
+
+        with open(LAYER3_OUTPUT_PATH, "r", encoding="utf-8") as f:
+            output_data = json.load(f)
+
+        return Layer3Response(**output_data)
+    except HTTPException:
+        raise
+    except json.JSONDecodeError as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to parse Layer 3 output JSON: {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to read Layer 3 output: {str(e)}"
         )

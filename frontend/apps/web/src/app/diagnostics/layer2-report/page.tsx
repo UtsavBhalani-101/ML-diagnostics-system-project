@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
 import {
@@ -16,6 +17,7 @@ import {
     getLayer1Output,
     getLayer2Output,
     runLayer2,
+    runLayer3,
     type Layer1FinalOutput,
     type Layer2OutputResponse,
     type Layer2PhaseAGroup,
@@ -24,19 +26,24 @@ import {
 } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
+import { Button } from "@/components/ui/button";
 
 type PageState = "loading" | "empty" | "ready";
 
 export default function Layer2ReportPage() {
+    const router = useRouter();
     const uploadedFile = useDiagnosticsStore((s) => s.uploadedFile);
     const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
     const storedLayer2 = useDiagnosticsStore((s) => s.layer2Result);
     const setLayer2Result = useDiagnosticsStore((s) => s.setLayer2Result);
+    const setLayer3Result = useDiagnosticsStore((s) => s.setLayer3Result);
 
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer2OutputResponse | null>(storedLayer2);
     const [layer1Output, setLayer1Output] = useState<Layer1FinalOutput | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [layer3Loading, setLayer3Loading] = useState(false);
+    const [layer3Error, setLayer3Error] = useState<string | null>(null);
 
     useEffect(() => {
         async function fetchReports() {
@@ -81,6 +88,25 @@ export default function Layer2ReportPage() {
 
         fetchReports();
     }, [selectedTarget, setLayer2Result, storedLayer2, uploadedFile?.filename]);
+    const handleGenerateLayer3 = async () => {
+        if (!layer1Output || !data) {
+            setLayer3Error("Layer 3 requires both Layer 1 and Layer 2 reports.");
+            return;
+        }
+
+        setLayer3Loading(true);
+        setLayer3Error(null);
+
+        try {
+            const result = await runLayer3(layer1Output, data);
+            setLayer3Result(result);
+            router.push("/diagnostics/layer3-report");
+        } catch (err) {
+            setLayer3Error(err instanceof Error ? err.message : "Failed to generate Layer 3 recommendations");
+        } finally {
+            setLayer3Loading(false);
+        }
+    };
 
     const statusColor = (s: string) => {
         const value = s.toUpperCase();
@@ -245,6 +271,28 @@ export default function Layer2ReportPage() {
                     />
                 </div>
 
+                <div className="rounded-xl border border-primary/20 bg-card/60 backdrop-blur p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div>
+                        <p className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-1">
+                            Next Layer
+                        </p>
+                        <h3 className="text-xl font-semibold">Generate Fix Recommendations</h3>
+                        <p className="text-sm text-muted-foreground font-mono mt-1">
+                            Convert detected issues into minimal, statistically grounded action suggestions.
+                        </p>
+                        {layer3Error && (
+                            <p className="text-sm text-red-400 font-mono mt-3">{layer3Error}</p>
+                        )}
+                    </div>
+                    <Button
+                        size="lg"
+                        onClick={handleGenerateLayer3}
+                        disabled={layer3Loading || !layer1Output || !data}
+                        className="gap-2 h-12 px-8"
+                    >
+                        {layer3Loading ? "Generating Layer 3..." : "Generate Fix Recommendations"}
+                    </Button>
+                </div>
                 <div className="h-8" />
             </section>
         </main>
@@ -453,6 +501,11 @@ function formatLabel(value: string) {
         .replace(/_/g, " ")
         .replace(/\b\w/g, (match) => match.toUpperCase());
 }
+
+
+
+
+
 
 
 
