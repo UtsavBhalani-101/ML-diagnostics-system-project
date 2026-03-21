@@ -156,8 +156,15 @@ class Layer4OutputResponse(BaseModel):
 
 
 class ModelResultItem(BaseModel):
-    model: str
+    name: str
     metrics: dict[str, float]
+
+
+class VisualizationPayload(BaseModel):
+    type: str
+    labels: Optional[List[str]] = None
+    matrix: Optional[List[List[int]]] = None
+    points: Optional[List[dict[str, float]]] = None
 
 
 class Layer5OutputResponse(BaseModel):
@@ -165,10 +172,12 @@ class Layer5OutputResponse(BaseModel):
     state: str
     current_state: str
     current_layer: str
+    task: Optional[str] = None
     status: str
     warning: Optional[str] = None
-    problem_type: Optional[str] = None
-    model_results: List[ModelResultItem]
+    models: List[ModelResultItem]
+    best_model: Optional[str] = None
+    visualization: Optional[VisualizationPayload] = None
     insight: str
 
 
@@ -295,7 +304,7 @@ async def reset_session(session_id: str) -> SessionResponse:
             except OSError:
                 pass
 
-    for layer_name in ("layer_1", "layer_2", "layer_3", "layer_4"):
+    for layer_name in ("layer_1", "layer_2", "layer_3", "layer_4", "layer_5"):
         output_path = _layer_output_path(layer_name, session.session_id)
         if os.path.exists(output_path):
             try:
@@ -593,7 +602,7 @@ async def get_layer4_output(session_id: str) -> Layer4OutputResponse:
     return Layer4OutputResponse(**_payload_with_session(output_data, session))
 
 
-@app.post("/diagnostics/layer5", response_model=Layer5OutputResponse)
+@app.post("/diagnostics/models", response_model=Layer5OutputResponse)
 async def run_layer5_models(request: SessionRequest) -> Layer5OutputResponse:
     session = _require_session(request.session_id)
     _enforce_min_state(session, SessionState.LAYER4_DONE)
@@ -626,7 +635,7 @@ async def run_layer5_models(request: SessionRequest) -> Layer5OutputResponse:
         raise HTTPException(status_code=500, detail=f"Layer 5 conditional modeling failed: {exc}") from exc
 
 
-@app.get("/layer-5-output", response_model=Layer5OutputResponse)
+@app.get("/models-output", response_model=Layer5OutputResponse)
 async def get_layer5_output(session_id: str) -> Layer5OutputResponse:
     session = _require_session(session_id)
     _enforce_min_state(session, SessionState.MODEL_EXECUTED)

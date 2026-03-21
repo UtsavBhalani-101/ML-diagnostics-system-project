@@ -1,3 +1,13 @@
+"""
+Layer 5 — Conditional Modeling Pipeline
+========================================
+Runs fast baseline models on the dataset and returns a structured
+result with metrics, best-model pick, and a single visualization
+payload (confusion matrix for classification, residual plot for
+regression).  No hyperparameter tuning or cross-validation —
+runtime is kept intentionally short.
+"""
+
 from __future__ import annotations
 
 from math import sqrt
@@ -6,18 +16,35 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
+from sklearn.ensemble import (
+    GradientBoostingClassifier,
+    GradientBoostingRegressor,
+    RandomForestClassifier,
+)
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, mean_squared_error, r2_score
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    mean_squared_error,
+    r2_score,
+)
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+from sklearn.tree import DecisionTreeRegressor
 
 
-def _detect_problem_type(target: pd.Series) -> str:
-    if pd.api.types.is_bool_dtype(target) or pd.api.types.is_object_dtype(target) or pd.api.types.is_categorical_dtype(target):
+# ── Task detection ───────────────────────────────────────────────
+
+def _detect_task(target: pd.Series) -> str:
+    """Heuristic: classify if boolean / object / categorical / low-cardinality integer."""
+    if (
+        pd.api.types.is_bool_dtype(target)
+        or pd.api.types.is_object_dtype(target)
+        or pd.api.types.is_categorical_dtype(target)
+    ):
         return "classification"
 
     unique_count = target.nunique(dropna=True)
@@ -27,6 +54,8 @@ def _detect_problem_type(target: pd.Series) -> str:
 
     return "regression"
 
+
+# ── Feature preprocessing ────────────────────────────────────────
 
 def _coerce_features(df: pd.DataFrame) -> pd.DataFrame:
     features = df.copy()
@@ -38,7 +67,7 @@ def _coerce_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _build_preprocessor(X: pd.DataFrame) -> ColumnTransformer:
     numeric_columns = X.select_dtypes(include=[np.number, "bool"]).columns.tolist()
-    categorical_columns = [column for column in X.columns if column not in numeric_columns]
+    categorical_columns = [c for c in X.columns if c not in numeric_columns]
 
     numeric_pipeline = Pipeline(
         steps=[
@@ -61,6 +90,8 @@ def _build_preprocessor(X: pd.DataFrame) -> ColumnTransformer:
     )
 
 
+# ── Model factories ──────────────────────────────────────────────
+
 def _classification_models() -> list[tuple[str, Any]]:
     return [
         ("linear", LogisticRegression(max_iter=300, solver="liblinear", random_state=42)),
@@ -77,6 +108,8 @@ def _regression_models() -> list[tuple[str, Any]]:
     ]
 
 
+# ── Metric helpers ────────────────────────────────────────────────
+
 def _classification_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, float]:
     return {
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
@@ -92,37 +125,115 @@ def _regression_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, floa
     }
 
 
-def _split_data(X: pd.DataFrame, y: pd.Series, problem_type: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
-    stratify = y if problem_type == "classification" and y.nunique(dropna=True) > 1 else None
+# ── Train / test split ───────────────────────────────────────────
+
+def _split_data(
+    X: pd.DataFrame,
+    y: pd.Series,
+    task: str,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
+    stratify = y if task == "classification" and y.nunique(dropna=True) > 1 else None
     return train_test_split(X, y, test_size=0.2, random_state=42, stratify=stratify)
 
 
-def _insight(status: str, warning: str | None, problem_type: str, results: list[dict[str, Any]]) -> str:
+# ── Visualization builders ───────────────────────────────────────
+
+def _build_confusion_matrix(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, Any]:
+    """Return a confusion-matrix payload with string labels and a matrix of counts."""
+    labels = sorted(y_true.unique().tolist(), key=str)
+    cm = confusion_matrix(y_true, y_pred, labels=labels)
+    return {
+        "type": "confusion_matrix",
+        "labels": [str(lbl) for lbl in labels],
+        "matrix": cm.tolist(),
+        "points": None,
+    }
+
+
+def _build_residual_plot(y_true: pd.Series, y_pred: np.ndarray, max_points: int = 200) -> dict[str, Any]:
+    """Return a residual-plot payload (sub-sampled if the test set is large)."""
+    residuals = y_true.values - y_pred
+    indices = np.arange(len(y_true))
+    if len(indices) > max_points:
+        rng = np.random.RandomState(42)
+        indices = rng.choice(indices, size=max_points, replace=False)
+        indices.sort()
+
+    points = [
+        {
+            "actual": round(float(y_true.iloc[i]), 4),
+            "predicted": round(float(y_pred[i]), 4),
+            "residual": round(float(residuals[i]), 4),
+        }
+        for i in indices
+    ]
+    return {
+        "type": "residual_plot",
+        "labels": None,
+        "matrix": None,
+        "points": points,
+    }
+
+
+# ── Insight ───────────────────────────────────────────────────────
+
+def _insight(
+    status: str,
+    warning: str | None,
+    task: str,
+    results: list[dict[str, Any]],
+    best_model: str | None,
+) -> str:
     if status == "BLOCK":
         return "Diagnostics blocked modelling, so no benchmark models were executed."
 
     if not results:
         return "Baseline models could not be evaluated on the current dataset."
 
-    if problem_type == "classification":
-        best = max(results, key=lambda item: item["metrics"].get("f1_score", float("-inf")))
+    best = next((r for r in results if r["name"] == best_model), results[0])
+
+    if task == "classification":
         metric_text = f"best weighted F1 = {best['metrics'].get('f1_score')}"
     else:
-        best = max(results, key=lambda item: item["metrics"].get("r2", float("-inf")))
-        metric_text = f"best R2 = {best['metrics'].get('r2')}"
+        metric_text = f"best R² = {best['metrics'].get('r2')}"
 
     prefix = "Proceed with caution. " if warning else ""
-    return f"{prefix}{best['model'].title()} performed best in this quick baseline benchmark ({metric_text})."
+    return f"{prefix}{best['name'].title()} performed best in this quick baseline benchmark ({metric_text})."
 
 
-def run_conditional_modeling(df: pd.DataFrame, target_column: str, decision: str) -> dict[str, Any]:
+def _pick_best(task: str, results: list[dict[str, Any]]) -> str | None:
+    if not results:
+        return None
+    if task == "classification":
+        return max(results, key=lambda r: r["metrics"].get("f1_score", float("-inf")))["name"]
+    return max(results, key=lambda r: r["metrics"].get("r2", float("-inf")))["name"]
+
+
+# ══════════════════════════════════════════════════════════════════
+#  PUBLIC API
+# ══════════════════════════════════════════════════════════════════
+
+def run_conditional_modeling(
+    df: pd.DataFrame,
+    target_column: str,
+    decision: str,
+) -> dict[str, Any]:
+    """
+    Run quick baseline models and return a structured result.
+
+    Returns a dict that matches the Layer5OutputResponse schema:
+        task, status, warning, models[], best_model, visualization, insight
+    """
     normalized_decision = str(decision).upper().strip()
+
     if normalized_decision == "BLOCK":
         return {
+            "task": None,
             "status": "BLOCK",
             "warning": "Data not suitable for modeling",
-            "problem_type": None,
-            "model_results": [],
+            "models": [],
+            "best_model": None,
+            "visualization": None,
             "insight": "Diagnostics blocked modelling, so no benchmark models were executed.",
         }
 
@@ -141,13 +252,16 @@ def run_conditional_modeling(df: pd.DataFrame, target_column: str, decision: str
     if y.nunique(dropna=True) < 2:
         raise ValueError("Target column must contain at least two distinct values for baseline modeling.")
 
-    problem_type = _detect_problem_type(y)
-    models = _classification_models() if problem_type == "classification" else _regression_models()
+    task = _detect_task(y)
+    model_specs = _classification_models() if task == "classification" else _regression_models()
     preprocessor = _build_preprocessor(X)
-    X_train, X_test, y_train, y_test = _split_data(X, y, problem_type)
+    X_train, X_test, y_train, y_test = _split_data(X, y, task)
 
-    model_results: list[dict[str, Any]] = []
-    for model_name, estimator in models:
+    models: list[dict[str, Any]] = []
+    best_predictions: np.ndarray | None = None
+    best_score = float("-inf")
+
+    for model_name, estimator in model_specs:
         pipeline = Pipeline(
             steps=[
                 ("preprocessor", preprocessor),
@@ -159,24 +273,38 @@ def run_conditional_modeling(df: pd.DataFrame, target_column: str, decision: str
 
         metrics = (
             _classification_metrics(y_test, predictions)
-            if problem_type == "classification"
+            if task == "classification"
             else _regression_metrics(y_test, predictions)
         )
-        model_results.append(
-            {
-                "model": model_name,
-                "metrics": metrics,
-            }
-        )
 
-    warning = None
+        # Track best model for visualization
+        score = metrics.get("f1_score", metrics.get("r2", 0.0))
+        if score is not None and score > best_score:
+            best_score = score
+            best_predictions = predictions
+
+        models.append({"name": model_name, "metrics": metrics})
+
+    best_model = _pick_best(task, models)
+
+    # Build visualization from the best model's predictions
+    visualization: dict[str, Any] | None = None
+    if best_predictions is not None:
+        if task == "classification":
+            visualization = _build_confusion_matrix(y_test, best_predictions)
+        else:
+            visualization = _build_residual_plot(y_test, best_predictions)
+
+    warning: str | None = None
     if normalized_decision == "WARNING":
         warning = "Layer 4 flagged caution. Baseline models were run, but results should be interpreted carefully."
 
     return {
+        "task": task,
         "status": normalized_decision,
         "warning": warning,
-        "problem_type": problem_type,
-        "model_results": model_results,
-        "insight": _insight(normalized_decision, warning, problem_type, model_results),
+        "models": models,
+        "best_model": best_model,
+        "visualization": visualization,
+        "insight": _insight(normalized_decision, warning, task, models, best_model),
     }
