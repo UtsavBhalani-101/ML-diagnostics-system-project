@@ -21,12 +21,13 @@ from engine.Layer_1.pipeline import run_pipeline as run_layer1_pipeline
 from engine.Layer_2.run_layer_2 import run_layer_2
 from engine.Layer_3.recommendations import generate_layer_3_recommendations
 from engine.Layer_4.decision import generate_layer_4_decision
+from engine.Layer_5.pipeline import run_conditional_modeling
 
 
 UPLOAD_DIR = "uploads"
 RESULTS_DIR = "results"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-for layer_dir in ("layer_1", "layer_2", "layer_3", "layer_4"):
+for layer_dir in ("layer_1", "layer_2", "layer_3", "layer_4", "layer_5"):
     os.makedirs(os.path.join(RESULTS_DIR, layer_dir), exist_ok=True)
 
 
@@ -66,6 +67,7 @@ class SessionResponse(BaseModel):
     layer2_result: Optional[dict[str, Any]]
     layer3_result: Optional[dict[str, Any]]
     layer4_result: Optional[dict[str, Any]]
+    layer5_result: Optional[dict[str, Any]]
     created_at: str
     last_updated: str
 
@@ -153,6 +155,28 @@ class Layer4OutputResponse(BaseModel):
     reasoning: List[str]
 
 
+class ModelResultItem(BaseModel):
+    model: str
+    metrics: dict[str, float]
+
+
+class Layer5OutputResponse(BaseModel):
+    session_id: str
+    state: str
+    current_state: str
+    current_layer: str
+    status: str
+    warning: Optional[str] = None
+    problem_type: Optional[str] = None
+    model_results: List[ModelResultItem]
+    insight: str
+
+
+def can_run_model(decision: str) -> bool:
+    normalized = str(decision).upper().strip()
+    return normalized in {"WARNING", "PROCEED"}
+
+
 def _session_to_response(session: DiagnosticSession) -> SessionResponse:
     return SessionResponse(**session.to_dict())
 
@@ -233,9 +257,11 @@ async def home():
             "GET /layer-3-output": "Get Layer 3 results",
             "POST /diagnostics/layer4": "Generate Layer 4 readiness decision",
             "GET /layer-4-output": "Get Layer 4 results",
+            "POST /diagnostics/layer5": "Run Layer 5 conditional baseline models",
+            "GET /layer-5-output": "Get Layer 5 results",
         },
         "workflow": [
-            "NO_SESSION -> DATA_UPLOADED -> TARGET_SELECTED -> LAYER1_DONE -> LAYER2_DONE -> LAYER3_DONE -> LAYER4_DONE"
+            "NO_SESSION -> DATA_UPLOADED -> TARGET_SELECTED -> LAYER1_DONE -> LAYER2_DONE -> LAYER3_DONE -> LAYER4_DONE -> MODEL_EXECUTED"
         ],
     }
 
@@ -565,3 +591,55 @@ async def get_layer4_output(session_id: str) -> Layer4OutputResponse:
     session.layer4_result = output_data
     session.touch()
     return Layer4OutputResponse(**_payload_with_session(output_data, session))
+
+
+@app.post("/diagnostics/layer5", response_model=Layer5OutputResponse)
+async def run_layer5_models(request: SessionRequest) -> Layer5OutputResponse:
+    session = _require_session(request.session_id)
+    _enforce_min_state(session, SessionState.LAYER4_DONE)
+
+    if session.layer4_result is None:
+        raise HTTPException(status_code=400, detail="Layer 4 decision is required before running Layer 5.")
+
+    if not session.target_column:
+        raise HTTPException(status_code=400, detail="A target column is required before running Layer 5.")
+
+    file_path = _require_file_path(session)
+
+    try:
+        df = load_dataframe_from_file(file_path)
+        decision = session.layer4_result.get("final_decision", "BLOCK")
+        if not can_run_model(decision):
+            raise HTTPException(status_code=400, detail="Modeling is disabled due to critical data issues")
+
+        session_manager.prepare_model_execution(session)
+        output = run_conditional_modeling(df, session.target_column, decision)
+        session_manager.set_layer_result(session, "layer5", output)
+        with open(_layer_output_path("layer_5", session.session_id), "w", encoding="utf-8") as f:
+            json.dump(output, f, indent=4, default=str)
+        return Layer5OutputResponse(**_payload_with_session(output, session))
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Layer 5 conditional modeling failed: {exc}") from exc
+
+
+@app.get("/layer-5-output", response_model=Layer5OutputResponse)
+async def get_layer5_output(session_id: str) -> Layer5OutputResponse:
+    session = _require_session(session_id)
+    _enforce_min_state(session, SessionState.MODEL_EXECUTED)
+
+    if session.layer5_result is not None:
+        return Layer5OutputResponse(**_payload_with_session(session.layer5_result, session))
+
+    output_path = _layer_output_path("layer_5", session.session_id)
+    if not os.path.exists(output_path):
+        raise HTTPException(status_code=404, detail=f"Layer 5 output file not found at: {output_path}")
+
+    with open(output_path, "r", encoding="utf-8") as f:
+        output_data = json.load(f)
+    session.layer5_result = output_data
+    session.touch()
+    return Layer5OutputResponse(**_payload_with_session(output_data, session))

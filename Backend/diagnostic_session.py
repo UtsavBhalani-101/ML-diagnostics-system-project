@@ -48,7 +48,9 @@ def derive_current_layer(state: SessionState) -> str:
         return "layer2"
     if state == SessionState.LAYER3_DONE:
         return "layer3"
-    return "layer4"
+    if state == SessionState.LAYER4_DONE:
+        return "layer4"
+    return "models"
 
 
 @dataclass
@@ -61,6 +63,7 @@ class DiagnosticSession:
     layer2_result: dict[str, Any] | None = None
     layer3_result: dict[str, Any] | None = None
     layer4_result: dict[str, Any] | None = None
+    layer5_result: dict[str, Any] | None = None
     created_at: str = field(default_factory=now_iso)
     last_updated: str = field(default_factory=now_iso)
 
@@ -79,6 +82,7 @@ class DiagnosticSession:
             "layer2_result": self.layer2_result,
             "layer3_result": self.layer3_result,
             "layer4_result": self.layer4_result,
+            "layer5_result": self.layer5_result,
             "created_at": self.created_at,
             "last_updated": self.last_updated,
         }
@@ -94,6 +98,7 @@ class DiagnosticSession:
             layer2_result=data.get("layer2_result"),
             layer3_result=data.get("layer3_result"),
             layer4_result=data.get("layer4_result"),
+            layer5_result=data.get("layer5_result"),
             created_at=data.get("created_at") or now_iso(),
             last_updated=data.get("last_updated") or now_iso(),
         )

@@ -202,6 +202,15 @@ export default function DiagnosticsPage() {
                     </div>
                 )}
 
+                {sessionState === "MODEL_EXECUTED" && (
+                    <div className="mt-8 flex flex-col items-center gap-4">
+                        <Button size="lg" className="gap-2 h-12 px-8" onClick={() => void transitionToLayer("models")}>
+                            <ArrowRight className="size-5" />
+                            Resume Models
+                        </Button>
+                    </div>
+                )}
+
                 <div className="mt-8 flex flex-row gap-6 opacity-50">
                     <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
                         Run Id: {sessionId ? sessionId.slice(0, 8) : "none"}

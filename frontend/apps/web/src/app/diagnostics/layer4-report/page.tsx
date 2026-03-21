@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { Activity, AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react";
-import { getLayer4Output, getSession, type Layer4OutputResponse } from "@/lib/api";
+import { Activity, AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from "lucide-react";
+import { canRunModel, getLayer4Output, getSession, type Layer4OutputResponse } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
+import { Button } from "@/components/ui/button";
+import { useLayerTransition } from "@/hooks/use-layer-transition";
 
 type PageState = "loading" | "empty" | "ready";
 
@@ -15,10 +17,13 @@ export default function Layer4ReportPage() {
     const sessionId = useDiagnosticsStore((s) => s.session.session_id);
     const storedLayer4 = useDiagnosticsStore((s) => s.session.layer4_result);
     const applySession = useDiagnosticsStore((s) => s.applySession);
+    const { transitionToLayer } = useLayerTransition();
 
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer4OutputResponse | null>(storedLayer4);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [modelsLoading, setModelsLoading] = useState(false);
+    const [modelsError, setModelsError] = useState<string | null>(null);
 
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: "auto" });
@@ -94,6 +99,24 @@ export default function Layer4ReportPage() {
 
     const palette = decisionPalette(data.final_decision);
     const DecisionIcon = palette.icon;
+    const modelingEnabled = canRunModel(data.final_decision);
+
+    const handleRunModels = async () => {
+        if (!sessionId) {
+            setModelsError("No active session.");
+            return;
+        }
+
+        setModelsLoading(true);
+        setModelsError(null);
+        try {
+            await transitionToLayer("models", { execute: true });
+        } catch (err) {
+            setModelsError(err instanceof Error ? err.message : "Failed to run baseline models");
+        } finally {
+            setModelsLoading(false);
+        }
+    };
 
     return (
         <main className="flex-grow flex flex-col relative min-h-[calc(100vh-8rem)]">
@@ -161,6 +184,52 @@ export default function Layer4ReportPage() {
                             ))
                         )}
                     </div>
+                </div>
+
+                <div className="rounded-xl border border-primary/20 bg-card/60 backdrop-blur p-6 flex flex-col gap-4">
+                    <div>
+                        <p className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-1">
+                            Layer 5
+                        </p>
+                        <h3 className="text-xl font-semibold">Conditional Modeling Layer</h3>
+                        <p className="text-sm text-muted-foreground font-mono mt-1">
+                            Run quick baseline models to see how the dataset behaves in practice.
+                        </p>
+                    </div>
+
+                    {data.final_decision === "BLOCK" && (
+                        <div className="rounded-lg border border-red-500/25 bg-red-500/5 px-4 py-3">
+                            <p className="text-sm font-mono text-red-300">
+                                Modeling is disabled due to critical data issues
+                            </p>
+                        </div>
+                    )}
+
+                    {data.final_decision === "WARNING" && (
+                        <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-4 py-3">
+                            <p className="text-sm font-mono text-amber-300">
+                                Modeling is allowed, but benchmark results should be interpreted with caution.
+                            </p>
+                        </div>
+                    )}
+
+                    {modelsError && (
+                        <p className="text-sm text-red-400 font-mono">{modelsError}</p>
+                    )}
+
+                    {modelingEnabled && (
+                        <div className="flex justify-end">
+                            <Button
+                                size="lg"
+                                onClick={handleRunModels}
+                                disabled={modelsLoading || !sessionId}
+                                className="gap-2 h-12 px-8"
+                            >
+                                <ArrowRight className="size-4" />
+                                {modelsLoading ? "Running Models..." : "Run Baseline Models"}
+                            </Button>
+                        </div>
+                    )}
                 </div>
 
                 <div className="h-8" />

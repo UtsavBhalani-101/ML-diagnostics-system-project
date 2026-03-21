@@ -58,6 +58,7 @@ class SessionManager:
         session.layer2_result = None
         session.layer3_result = None
         session.layer4_result = None
+        session.layer5_result = None
         session.touch()
         self._save_session(session)
         return session
@@ -98,6 +99,7 @@ class SessionManager:
         session.layer2_result = None
         session.layer3_result = None
         session.layer4_result = None
+        session.layer5_result = None
         self.transition(session, SessionState.DATA_UPLOADED)
         self._save_session(session)
         return session
@@ -113,6 +115,20 @@ class SessionManager:
             session.touch()
             self._save_session(session)
         return session
+
+    def prepare_model_execution(self, session: DiagnosticSession) -> DiagnosticSession:
+        if session.state == SessionState.LAYER4_DONE:
+            self.transition(session, SessionState.MODEL_READY)
+            return session
+        if session.state == SessionState.MODEL_READY:
+            session.touch()
+            self._save_session(session)
+            return session
+        if session.state == SessionState.MODEL_EXECUTED:
+            session.touch()
+            self._save_session(session)
+            return session
+        raise ValueError("Model execution can only start after Layer 4 is complete.")
 
     def set_layer_result(self, session: DiagnosticSession, layer_name: str, result: dict[str, Any]) -> DiagnosticSession:
         if layer_name == "layer1":
@@ -135,6 +151,11 @@ class SessionManager:
                 raise ValueError("Layer 4 can only run after Layer 3 is complete.")
             session.layer4_result = result
             self.transition(session, SessionState.LAYER4_DONE)
+        elif layer_name == "layer5":
+            if session.state not in {SessionState.MODEL_READY, SessionState.MODEL_EXECUTED}:
+                raise ValueError("Layer 5 can only run after model execution is prepared.")
+            session.layer5_result = result
+            self.transition(session, SessionState.MODEL_EXECUTED)
         else:
             raise ValueError(f"Unsupported layer '{layer_name}'.")
         self._save_session(session)

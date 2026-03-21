@@ -11,6 +11,7 @@ const tabs = [
     { label: "Layer 2", href: "/diagnostics/layer2-report", layer: "layer2" as const },
     { label: "Layer 3", href: "/diagnostics/layer3-report", layer: "layer3" as const },
     { label: "Layer 4", href: "/diagnostics/layer4-report", layer: "layer4" as const },
+    { label: "Models", href: "/models", layer: "models" as const },
 ];
 
 

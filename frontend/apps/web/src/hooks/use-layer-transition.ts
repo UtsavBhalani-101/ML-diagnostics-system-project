@@ -2,11 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import {
+    canRunModel,
     getSession,
     runAnalysis,
     runLayer2,
     runLayer3,
     runLayer4,
+    runLayer5,
     type DiagnosticLayer,
 } from "@/lib/api";
 import {
@@ -53,14 +55,20 @@ export function useLayerTransition() {
                 );
             }
 
+            if (targetLayer === "models" && !canRunModel(session.layer4_result?.final_decision)) {
+                throw new Error("Modeling is disabled due to critical data issues");
+            }
+
             if (targetLayer === "layer1") {
                 await runAnalysis(sessionId);
             } else if (targetLayer === "layer2") {
                 await runLayer2(sessionId);
             } else if (targetLayer === "layer3") {
                 await runLayer3(sessionId);
-            } else {
+            } else if (targetLayer === "layer4") {
                 await runLayer4(sessionId);
+            } else {
+                await runLayer5(sessionId);
             }
 
             session = await refreshSession();
