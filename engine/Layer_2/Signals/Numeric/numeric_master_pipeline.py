@@ -14,6 +14,30 @@ from engine.Layer_2.Signals.Numeric.Phase_A.phase_a_pipeline import run_numeric_
 from engine.Layer_2.Signals.Numeric.Phase_B.phase_b_pipeline import run_phase_b
 
 
+def _collect_severities(obj):
+    severities = []
+
+    if isinstance(obj, dict):
+        if "severity" in obj:
+            severities.append(obj["severity"])
+        for value in obj.values():
+            severities.extend(_collect_severities(value))
+    elif isinstance(obj, list):
+        for item in obj:
+            severities.extend(_collect_severities(item))
+
+    return severities
+
+
+def _compute_status(payload) -> str:
+    severities = _collect_severities(payload)
+    if any(sev in {"CRITICAL", "ERROR"} for sev in severities):
+        return "CRITICAL"
+    if "WARNING" in severities:
+        return "WARNING"
+    return "SAFE"
+
+
 def run_numeric_master_pipeline(df: pd.DataFrame, target_col: str):
     """
     Master pipeline for Layer 2 Numeric Processing.
@@ -23,10 +47,14 @@ def run_numeric_master_pipeline(df: pd.DataFrame, target_col: str):
     4. Run Phase B on normalized numeric columns
     """
     results = {
+        "overall_status": "SAFE",
         "normalization_plan": {},
         "normalization_report": {},
         "phase_a": {},
-        "phase_b": {}
+        "phase_b": {
+            "feature_feature": [],
+            "feature_target": []
+        }
     }
 
     # Step 1: Infer Plan
@@ -53,7 +81,15 @@ def run_numeric_master_pipeline(df: pd.DataFrame, target_col: str):
         phase_b_results = run_phase_b(normalized_df, target_col)
         results["phase_b"] = phase_b_results
     else:
-        results["phase_b"] = {"error": f"Target column '{target_col}' not found after normalization."}
+        results["phase_b"] = {
+            "feature_feature": [],
+            "feature_target": [{
+                "severity": "ERROR",
+                "message": f"Target column '{target_col}' not found after normalization."
+            }]
+        }
+
+    results["overall_status"] = _compute_status([results["phase_a"], results["phase_b"]])
 
     return results
 

@@ -8,6 +8,7 @@ def apply_dtype_normalization(
 
     report = {
         "converted_to_numeric": [],
+        "converted_to_datetime": [],
         "converted_to_category": [],
         "flagged_mixed_numeric": [],
         "skipped": [],
@@ -22,6 +23,10 @@ def apply_dtype_normalization(
             converted = pd.to_numeric(df[col], errors="coerce")
             df[col] = converted.convert_dtypes()
             report["converted_to_numeric"].append(col)
+
+        elif action == "convert_to_datetime":
+            df[col] = pd.to_datetime(df[col], errors="coerce")
+            report["converted_to_datetime"].append(col)
 
         elif action == "flag_mixed_numeric":
             # keep as object but track it
