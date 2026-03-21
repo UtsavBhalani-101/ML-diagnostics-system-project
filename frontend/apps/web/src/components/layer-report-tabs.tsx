@@ -9,6 +9,7 @@ const tabs = [
     { label: "Layer 1", href: "/diagnostics/layer1-report", minState: "LAYER1_DONE" as SessionState },
     { label: "Layer 2", href: "/diagnostics/layer2-report", minState: "LAYER1_DONE" as SessionState },
     { label: "Layer 3", href: "/diagnostics/layer3-report", minState: "LAYER2_DONE" as SessionState },
+    { label: "Layer 4", href: "/diagnostics/layer4-report", minState: "LAYER3_DONE" as SessionState },
 ];
 
 const stateRank: Record<SessionState, number> = {
@@ -18,8 +19,9 @@ const stateRank: Record<SessionState, number> = {
     LAYER1_DONE: 3,
     LAYER2_DONE: 4,
     LAYER3_DONE: 5,
-    MODEL_READY: 6,
-    MODEL_EXECUTED: 7,
+    LAYER4_DONE: 6,
+    MODEL_READY: 7,
+    MODEL_EXECUTED: 8,
 };
 
 

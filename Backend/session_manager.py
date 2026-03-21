@@ -31,6 +31,7 @@ class SessionManager:
         session.layer1_result = None
         session.layer2_result = None
         session.layer3_result = None
+        session.layer4_result = None
         session.touch()
         return session
 
@@ -67,6 +68,7 @@ class SessionManager:
         session.layer1_result = None
         session.layer2_result = None
         session.layer3_result = None
+        session.layer4_result = None
         self.transition(session, SessionState.DATA_UPLOADED)
         return session
 
@@ -97,6 +99,11 @@ class SessionManager:
                 raise ValueError("Layer 3 can only run after Layer 2 is complete.")
             session.layer3_result = result
             self.transition(session, SessionState.LAYER3_DONE)
+        elif layer_name == "layer4":
+            if session.state != SessionState.LAYER3_DONE:
+                raise ValueError("Layer 4 can only run after Layer 3 is complete.")
+            session.layer4_result = result
+            self.transition(session, SessionState.LAYER4_DONE)
         else:
             raise ValueError(f"Unsupported layer '{layer_name}'.")
         return session

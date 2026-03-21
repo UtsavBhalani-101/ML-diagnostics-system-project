@@ -14,6 +14,7 @@ class SessionState(str, Enum):
     LAYER1_DONE = "LAYER1_DONE"
     LAYER2_DONE = "LAYER2_DONE"
     LAYER3_DONE = "LAYER3_DONE"
+    LAYER4_DONE = "LAYER4_DONE"
     MODEL_READY = "MODEL_READY"
     MODEL_EXECUTED = "MODEL_EXECUTED"
 
@@ -25,8 +26,9 @@ STATE_ORDER = {
     SessionState.LAYER1_DONE: 3,
     SessionState.LAYER2_DONE: 4,
     SessionState.LAYER3_DONE: 5,
-    SessionState.MODEL_READY: 6,
-    SessionState.MODEL_EXECUTED: 7,
+    SessionState.LAYER4_DONE: 6,
+    SessionState.MODEL_READY: 7,
+    SessionState.MODEL_EXECUTED: 8,
 }
 
 
@@ -43,6 +45,7 @@ class DiagnosticSession:
     layer1_result: dict[str, Any] | None = None
     layer2_result: dict[str, Any] | None = None
     layer3_result: dict[str, Any] | None = None
+    layer4_result: dict[str, Any] | None = None
     created_at: str = field(default_factory=now_iso)
     last_updated: str = field(default_factory=now_iso)
 
@@ -58,6 +61,7 @@ class DiagnosticSession:
             "layer1_result": self.layer1_result,
             "layer2_result": self.layer2_result,
             "layer3_result": self.layer3_result,
+            "layer4_result": self.layer4_result,
             "created_at": self.created_at,
             "last_updated": self.last_updated,
         }

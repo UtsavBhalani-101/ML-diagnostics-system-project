@@ -111,6 +111,7 @@ export default function DiagnosticsPage() {
         sessionState === "LAYER1_DONE" ||
         sessionState === "LAYER2_DONE" ||
         sessionState === "LAYER3_DONE" ||
+        sessionState === "LAYER4_DONE" ||
         sessionState === "MODEL_READY" ||
         sessionState === "MODEL_EXECUTED";
 
@@ -207,6 +208,17 @@ export default function DiagnosticsPage() {
                             <Button size="lg" className="gap-2 h-12 px-8">
                                 <ArrowRight className="size-5" />
                                 Resume Layer 3
+                            </Button>
+                        </Link>
+                    </div>
+                )}
+
+                {sessionState === "LAYER4_DONE" && (
+                    <div className="mt-8 flex flex-col items-center gap-4">
+                        <Link href={"/diagnostics/layer4-report" as Route}>
+                            <Button size="lg" className="gap-2 h-12 px-8">
+                                <ArrowRight className="size-5" />
+                                Resume Layer 4
                             </Button>
                         </Link>
                     </div>

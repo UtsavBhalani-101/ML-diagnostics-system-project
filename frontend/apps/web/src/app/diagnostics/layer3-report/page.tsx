@@ -1,25 +1,31 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
-import { Activity, AlertTriangle, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
-import { getLayer3Output, getSession, runLayer3, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
+import { Activity, AlertTriangle, ArrowRight, ShieldAlert, ShieldCheck, Wrench } from "lucide-react";
+import { getLayer3Output, getSession, runLayer3, runLayer4, type Layer3OutputResponse, type Layer3Recommendation } from "@/lib/api";
 import { LayerReportTabs } from "@/components/layer-report-tabs";
 import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 import { NewSessionButton } from "@/components/new-session-button";
+import { Button } from "@/components/ui/button";
 
 type PageState = "loading" | "empty" | "ready";
 
 export default function Layer3ReportPage() {
+    const router = useRouter();
     const sessionId = useDiagnosticsStore((s) => s.sessionId);
     const storedLayer3 = useDiagnosticsStore((s) => s.layer3Result);
     const setLayer3Result = useDiagnosticsStore((s) => s.setLayer3Result);
+    const setLayer4Result = useDiagnosticsStore((s) => s.setLayer4Result);
     const applySession = useDiagnosticsStore((s) => s.applySession);
 
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer3OutputResponse | null>(storedLayer3);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [layer4Loading, setLayer4Loading] = useState(false);
+    const [layer4Error, setLayer4Error] = useState<string | null>(null);
 
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: "auto" });
@@ -74,6 +80,28 @@ export default function Layer3ReportPage() {
     }, [data]);
 
     const totalCount = grouped.critical.length + grouped.warning.length + grouped.safe.length;
+
+    const handleEvaluateReadiness = async () => {
+        if (!sessionId) {
+            setLayer4Error("No active session.");
+            return;
+        }
+
+        setLayer4Loading(true);
+        setLayer4Error(null);
+
+        try {
+            const result = await runLayer4(sessionId);
+            setLayer4Result(result);
+            const session = await getSession(sessionId);
+            applySession(session);
+            router.push("/diagnostics/layer4-report");
+        } catch (err) {
+            setLayer4Error(err instanceof Error ? err.message : "Failed to evaluate readiness");
+        } finally {
+            setLayer4Loading(false);
+        }
+    };
 
     if (pageState === "loading") {
         return (
@@ -191,6 +219,30 @@ export default function Layer3ReportPage() {
                     items={grouped.safe}
                     severity="safe"
                 />
+
+                <div className="rounded-xl border border-primary/20 bg-card/60 backdrop-blur p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div>
+                        <p className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-1">
+                            Decision Layer
+                        </p>
+                        <h3 className="text-xl font-semibold">Evaluate Readiness</h3>
+                        <p className="text-sm text-muted-foreground font-mono mt-1">
+                            Produce the final readiness decision using Layer 1, Layer 2, and Layer 3 outputs.
+                        </p>
+                        {layer4Error && (
+                            <p className="text-sm text-red-400 font-mono mt-3">{layer4Error}</p>
+                        )}
+                    </div>
+                    <Button
+                        size="lg"
+                        onClick={handleEvaluateReadiness}
+                        disabled={layer4Loading || !sessionId || !data}
+                        className="gap-2 h-12 px-8"
+                    >
+                        <ArrowRight className="size-4" />
+                        {layer4Loading ? "Evaluating..." : "Evaluate Readiness"}
+                    </Button>
+                </div>
 
                 <div className="h-8" />
             </section>
@@ -317,4 +369,3 @@ function severityPalette(severity: "critical" | "warning" | "safe") {
         badgeBg: "bg-emerald-500/15",
     };
 }
-

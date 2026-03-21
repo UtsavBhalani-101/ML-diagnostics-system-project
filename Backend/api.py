@@ -20,12 +20,13 @@ from Backend.session_manager import session_manager
 from engine.Layer_1.pipeline import run_pipeline as run_layer1_pipeline
 from engine.Layer_2.run_layer_2 import run_layer_2
 from engine.Layer_3.recommendations import generate_layer_3_recommendations
+from engine.Layer_4.decision import generate_layer_4_decision
 
 
 UPLOAD_DIR = "uploads"
 RESULTS_DIR = "results"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-for layer_dir in ("layer_1", "layer_2", "layer_3"):
+for layer_dir in ("layer_1", "layer_2", "layer_3", "layer_4"):
     os.makedirs(os.path.join(RESULTS_DIR, layer_dir), exist_ok=True)
 
 
@@ -60,6 +61,7 @@ class SessionResponse(BaseModel):
     layer1_result: Optional[dict[str, Any]]
     layer2_result: Optional[dict[str, Any]]
     layer3_result: Optional[dict[str, Any]]
+    layer4_result: Optional[dict[str, Any]]
     created_at: str
     last_updated: str
 
@@ -119,6 +121,12 @@ class Layer2OutputResponse(BaseModel):
 
 class Layer3OutputResponse(BaseModel):
     recommendations: List[dict[str, Any]]
+
+
+class Layer4OutputResponse(BaseModel):
+    final_decision: str
+    confidence: str
+    reasoning: List[str]
 
 
 def _session_to_response(session: DiagnosticSession) -> SessionResponse:
@@ -188,9 +196,11 @@ async def home():
             "GET /layer-2-output": "Get Layer 2 results",
             "POST /diagnostics/layer3": "Generate Layer 3 recommendations",
             "GET /layer-3-output": "Get Layer 3 results",
+            "POST /diagnostics/layer4": "Generate Layer 4 readiness decision",
+            "GET /layer-4-output": "Get Layer 4 results",
         },
         "workflow": [
-            "NO_SESSION -> DATA_UPLOADED -> TARGET_SELECTED -> LAYER1_DONE -> LAYER2_DONE -> LAYER3_DONE"
+            "NO_SESSION -> DATA_UPLOADED -> TARGET_SELECTED -> LAYER1_DONE -> LAYER2_DONE -> LAYER3_DONE -> LAYER4_DONE"
         ],
     }
 
@@ -224,7 +234,7 @@ async def reset_session(session_id: str) -> SessionResponse:
             except OSError:
                 pass
 
-    for layer_name in ("layer_1", "layer_2", "layer_3"):
+    for layer_name in ("layer_1", "layer_2", "layer_3", "layer_4"):
         output_path = _layer_output_path(layer_name, session.session_id)
         if os.path.exists(output_path):
             try:
@@ -471,3 +481,42 @@ async def get_layer3_output(session_id: str) -> Layer3OutputResponse:
     session.layer3_result = output_data
     session.touch()
     return Layer3OutputResponse(**output_data)
+
+
+@app.post("/diagnostics/layer4", response_model=Layer4OutputResponse)
+async def run_layer4_decision(request: SessionRequest) -> Layer4OutputResponse:
+    session = _require_session(request.session_id)
+    _enforce_min_state(session, SessionState.LAYER3_DONE)
+
+    if session.layer1_result is None or session.layer2_result is None or session.layer3_result is None:
+        raise HTTPException(status_code=400, detail="Layer 1, Layer 2, and Layer 3 results are required before running Layer 4.")
+
+    try:
+        output = generate_layer_4_decision(session.layer1_result, session.layer2_result, session.layer3_result)
+        session_manager.set_layer_result(session, "layer4", output)
+        with open(_layer_output_path("layer_4", session.session_id), "w", encoding="utf-8") as f:
+            json.dump(output, f, indent=4, default=str)
+        return Layer4OutputResponse(**output)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Layer 4 decision generation failed: {exc}") from exc
+
+
+@app.get("/layer-4-output", response_model=Layer4OutputResponse)
+async def get_layer4_output(session_id: str) -> Layer4OutputResponse:
+    session = _require_session(session_id)
+    _enforce_min_state(session, SessionState.LAYER4_DONE)
+
+    if session.layer4_result is not None:
+        return Layer4OutputResponse(**session.layer4_result)
+
+    output_path = _layer_output_path("layer_4", session.session_id)
+    if not os.path.exists(output_path):
+        raise HTTPException(status_code=404, detail=f"Layer 4 output file not found at: {output_path}")
+
+    with open(output_path, "r", encoding="utf-8") as f:
+        output_data = json.load(f)
+    session.layer4_result = output_data
+    session.touch()
+    return Layer4OutputResponse(**output_data)
