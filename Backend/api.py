@@ -12,6 +12,7 @@ from typing import Optional, Any, List
 
 from Backend.file_support_check import validate_and_load, get_supported_extensions, load_dataframe_from_file
 from engine.Layer_1.pipeline import run_pipeline
+from engine.Layer_2.run_layer_2 import run_layer_2
 
 
 # ============================================================
@@ -24,9 +25,11 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 # Results folder for pipeline outputs
 RESULTS_DIR = "results"
 os.makedirs(os.path.join(RESULTS_DIR, "layer_1"), exist_ok=True)
+os.makedirs(os.path.join(RESULTS_DIR, "layer_2"), exist_ok=True)
 
 # Path to Layer 1 pipeline output
 LAYER1_OUTPUT_PATH = os.path.join(RESULTS_DIR, "layer_1", "output.json")
+LAYER2_OUTPUT_PATH = os.path.join(RESULTS_DIR, "layer_2", "output.json")
 
 # Session state to track valid file upload and target column
 # In a production app, this would use proper session management or database
@@ -128,6 +131,20 @@ class DatasetColumnsResponse(BaseModel):
     columns: List[str] = Field(..., description="List of column names in the dataset")
     column_count: int = Field(..., description="Total number of columns")
     suggested_target: str = Field(..., description="Suggested target column (last column)")
+
+
+class Layer2Request(BaseModel):
+    """Input schema for running Layer 2 diagnostics."""
+    file_id: str = Field(..., description="Uploaded file identifier")
+    target_column: str = Field(..., description="Target column name")
+
+
+class Layer2Response(BaseModel):
+    """Output schema for Layer 2 diagnostics."""
+    overall_status: str = Field(..., description="Highest severity across Layer 2 checks")
+    phase_a: dict[str, Any] = Field(..., description="Column-wise diagnostics grouped by dtype")
+    phase_b: dict[str, Any] = Field(..., description="Feature-feature and feature-target findings")
+    summary: dict[str, List[dict[str, Any]]] = Field(..., description="Findings grouped by severity")
 
 
 # ============================================================
@@ -252,14 +269,16 @@ async def home():
             "GET /dataset-columns": "View columns in uploaded dataset",
             "POST /set-target-column": "Set the target column for analysis",
             "POST /run-analysis": "Run Layer 1 analysis on uploaded file",
-            "GET /layer-1-output": "Get Layer 1 analysis results"
+            "GET /layer-1-output": "Get Layer 1 analysis results",
+            "POST /diagnostics/layer2": "Run Layer 2 feature diagnostics"
         },
         "workflow": [
             "1. Upload a file using POST /validate-file",
             "2. View available columns using GET /dataset-columns",
             "3. Set target column using POST /set-target-column",
             "4. Run analysis using POST /run-analysis",
-            "5. View results using GET /layer-1-output"
+            "5. View results using GET /layer-1-output",
+            "6. Run Layer 2 using POST /diagnostics/layer2"
         ]
     }
 
@@ -511,4 +530,105 @@ async def run_analysis() -> Layer1OutputResponse:
         raise HTTPException(
             status_code=500,
             detail=f"Pipeline execution failed: {str(e)}"
+        )
+
+
+@app.post(
+    "/diagnostics/layer2",
+    response_model=Layer2Response,
+    responses={
+        200: {"model": Layer2Response, "description": "Layer 2 diagnostics completed successfully"},
+        400: {"model": ErrorResponse, "description": "Invalid request - missing file or target column"}
+    },
+    summary="Run Layer 2 diagnostics",
+    description="Runs feature-level diagnostics after Layer 1 using the uploaded dataset and selected target column."
+)
+async def run_layer2_diagnostics(request: Layer2Request) -> Layer2Response:
+    if not _valid_file_uploaded["status"] or not _valid_file_uploaded["filename"]:
+        raise HTTPException(
+            status_code=400,
+            detail="No valid file has been uploaded. Please upload a file first using /validate-file."
+        )
+
+    if request.file_id != _valid_file_uploaded["filename"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Requested file_id does not match the active uploaded dataset."
+        )
+
+    file_path = os.path.join(UPLOAD_DIR, _valid_file_uploaded["filename"])
+    if not os.path.exists(file_path):
+        _valid_file_uploaded["status"] = False
+        _valid_file_uploaded["filename"] = None
+        _valid_file_uploaded["target_column"] = None
+        raise HTTPException(
+            status_code=400,
+            detail="Previously uploaded file no longer exists. Please upload a new file."
+        )
+
+    target_col = request.target_column.strip()
+    session_target = _valid_file_uploaded.get("target_column")
+    if session_target and session_target != target_col:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Requested target column '{target_col}' does not match the active target '{session_target}'."
+        )
+
+    try:
+        df = load_dataframe_from_file(file_path)
+        if target_col not in df.columns:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Target column '{target_col}' not found in dataset."
+            )
+
+        report = run_layer_2(df, target_col)
+
+        with open(LAYER2_OUTPUT_PATH, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=4, default=str)
+
+        return Layer2Response(**report)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Layer 2 diagnostics failed: {str(e)}"
+        )
+
+
+@app.get(
+    "/layer-2-output",
+    response_model=Layer2Response,
+    responses={
+        200: {"model": Layer2Response, "description": "Layer 2 diagnostics results"},
+        404: {"model": ErrorResponse, "description": "Layer 2 output file not found"}
+    },
+    summary="Get Layer 2 diagnostics output",
+    description="Returns the latest saved Layer 2 diagnostics results."
+)
+async def get_layer2_output() -> Layer2Response:
+    try:
+        if not os.path.exists(LAYER2_OUTPUT_PATH):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Layer 2 output file not found at: {LAYER2_OUTPUT_PATH}"
+            )
+
+        with open(LAYER2_OUTPUT_PATH, "r", encoding="utf-8") as f:
+            output_data = json.load(f)
+
+        return Layer2Response(**output_data)
+    except HTTPException:
+        raise
+    except json.JSONDecodeError as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to parse Layer 2 output JSON: {str(e)}"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to read Layer 2 output: {str(e)}"
         )

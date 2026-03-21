@@ -7,7 +7,7 @@ def numeric_correlation_test(df: pd.DataFrame, numeric_cols: list):
     """
 
     if len(numeric_cols) < 2:
-        return {}
+        return []
 
     corr_matrix = df[numeric_cols].corr()
 

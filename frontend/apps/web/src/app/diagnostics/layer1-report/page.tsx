@@ -1,18 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
 import { Activity, AlertTriangle, ShieldCheck, ShieldAlert, ChevronDown, Database, HardDrive, BarChart3 } from "lucide-react";
 import type { Layer1FinalOutput, Layer1RiskItem } from "@/lib/api";
-import { getLayer1Output } from "@/lib/api";
+import { getLayer1Output, runLayer2 } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { LayerReportTabs } from "@/components/layer-report-tabs";
+import { useDiagnosticsStore } from "@/lib/diagnostics-store";
 
 type PageState = "loading" | "empty" | "ready" | "error";
 
 export default function Layer1ReportPage() {
+    const router = useRouter();
     const [pageState, setPageState] = useState<PageState>("loading");
     const [data, setData] = useState<Layer1FinalOutput | null>(null);
     const [passedOpen, setPassedOpen] = useState(false);
+    const [layer2Loading, setLayer2Loading] = useState(false);
+    const [layer2Error, setLayer2Error] = useState<string | null>(null);
+
+    const uploadedFile = useDiagnosticsStore((s) => s.uploadedFile);
+    const selectedTarget = useDiagnosticsStore((s) => s.selectedTarget);
+    const setLayer2Result = useDiagnosticsStore((s) => s.setLayer2Result);
 
     useEffect(() => {
         async function fetchData() {
@@ -31,6 +42,26 @@ export default function Layer1ReportPage() {
         }
         fetchData();
     }, []);
+
+    const handleContinueToLayer2 = async () => {
+        if (!uploadedFile?.filename || !selectedTarget) {
+            setLayer2Error("Layer 2 requires an uploaded file and confirmed target column.");
+            return;
+        }
+
+        setLayer2Loading(true);
+        setLayer2Error(null);
+
+        try {
+            const result = await runLayer2(uploadedFile.filename, selectedTarget);
+            setLayer2Result(result);
+            router.push("/diagnostics/layer2-report");
+        } catch (err) {
+            setLayer2Error(err instanceof Error ? err.message : "Layer 2 diagnostics failed");
+        } finally {
+            setLayer2Loading(false);
+        }
+    };
 
     // ── Loading ──
     if (pageState === "loading") {
@@ -103,6 +134,10 @@ export default function Layer1ReportPage() {
                     </Link>
                     <span className="text-muted-foreground/40">/</span>
                     <span className="text-base font-mono text-foreground">Layer 1 Report</span>
+                </div>
+
+                <div className="flex justify-start">
+                    <LayerReportTabs />
                 </div>
 
                 {/* ── Layer Context Tag ── */}
@@ -252,6 +287,29 @@ export default function Layer1ReportPage() {
                         )}
                     </div>
                 )}
+
+                <div className="rounded-xl border border-primary/20 bg-card/60 backdrop-blur p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div>
+                        <p className="text-sm font-mono uppercase tracking-widest text-muted-foreground mb-1">
+                            Next Layer
+                        </p>
+                        <h3 className="text-xl font-semibold">Continue to Layer 2</h3>
+                        <p className="text-sm text-muted-foreground font-mono mt-1">
+                            Run feature-level diagnostics for columns and relationships.
+                        </p>
+                        {layer2Error && (
+                            <p className="text-sm text-red-400 font-mono mt-3">{layer2Error}</p>
+                        )}
+                    </div>
+                    <Button
+                        size="lg"
+                        onClick={handleContinueToLayer2}
+                        disabled={layer2Loading || !uploadedFile?.filename || !selectedTarget}
+                        className="gap-2 h-12 px-8"
+                    >
+                        {layer2Loading ? "Running Layer 2..." : "Continue to Layer 2"}
+                    </Button>
+                </div>
 
                 {/* Bottom spacer */}
                 <div className="h-8" />
