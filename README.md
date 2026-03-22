@@ -222,9 +222,9 @@ pip install -r requirements.txt
 uvicorn Backend.api:app --reload
 ```
 
-API available at: `http://127.0.0.1:8000`
+API available at: `http://127.0.0.1:8100`
 
-Docs available at: `http://127.0.0.1:8000/docs`
+Docs available at: `http://127.0.0.1:8100/docs`
 
 ### Frontend
 
@@ -242,38 +242,38 @@ Frontend available at: `http://localhost:3001`
 
 ```bash
 # 1. Start a new session
-curl -X POST http://127.0.0.1:8000/sessions/new
+curl -X POST http://127.0.0.1:8100/sessions/new
 
 # (Assume session ID returned is 'SESSION_123')
 
 # 2. Upload file
-curl -X POST http://127.0.0.1:8000/validate-file \
+curl -X POST http://127.0.0.1:8100/validate-file \
   -F "session_id=SESSION_123" \
   -F "file=@data.csv"
 
 # 3. Set target
-curl -X POST http://127.0.0.1:8000/set-target-column \
+curl -X POST http://127.0.0.1:8100/set-target-column \
   -H "Content-Type: application/json" \
   -d '{"session_id": "SESSION_123", "target_column": "income"}'
 
 # 4. Run Layer 1 & 2 diagnostics
-curl -X POST http://127.0.0.1:8000/run-analysis \
+curl -X POST http://127.0.0.1:8100/run-analysis \
   -H "Content-Type: application/json" \
   -d '{"session_id": "SESSION_123"}'
-curl -X POST http://127.0.0.1:8000/diagnostics/layer2 \
+curl -X POST http://127.0.0.1:8100/diagnostics/layer2 \
   -H "Content-Type: application/json" \
   -d '{"session_id": "SESSION_123"}'
 
 # 5. Get Recommendations (Layer 3) & Decision (Layer 4)
-curl -X POST http://127.0.0.1:8000/diagnostics/layer3 \
+curl -X POST http://127.0.0.1:8100/diagnostics/layer3 \
   -H "Content-Type: application/json" \
   -d '{"session_id": "SESSION_123"}'
-curl -X POST http://127.0.0.1:8000/diagnostics/layer4 \
+curl -X POST http://127.0.0.1:8100/diagnostics/layer4 \
   -H "Content-Type: application/json" \
   -d '{"session_id": "SESSION_123"}'
 
 # 6. Execute Baseline Model (Layer 5)
-curl -X POST http://127.0.0.1:8000/diagnostics/models \
+curl -X POST http://127.0.0.1:8100/diagnostics/models \
   -H "Content-Type: application/json" \
   -d '{"session_id": "SESSION_123"}'
 ```
