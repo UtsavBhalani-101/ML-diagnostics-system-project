@@ -132,9 +132,12 @@ class Layer2OutputResponse(BaseModel):
     current_state: str
     current_layer: str
     overall_status: str
+    score: float
+    critical_count: int
+    warning_count: int
     phase_a: dict[str, Any]
     phase_b: dict[str, Any]
-    summary: dict[str, List[dict[str, Any]]]
+    summary: dict[str, Any]
 
 
 class Layer3OutputResponse(BaseModel):

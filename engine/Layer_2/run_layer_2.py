@@ -35,16 +35,19 @@ def run_layer_2(df: pd.DataFrame, target_col: str) -> dict:
     if "error" in phase_b:
         raise ValueError(phase_b["error"])
 
-    summary = build_layer2_summary(phase_a, phase_b)
+    feature_columns = len(numeric_columns) + len(categorical_columns)
+    summary = build_layer2_summary(phase_a, phase_b, feature_columns)
 
-    overall_status = "SAFE"
-    if summary["critical"]:
-        overall_status = "CRITICAL"
-    elif summary["warning"]:
-        overall_status = "WARNING"
+    overall_status = summary["overall_status"]
+    overall_score = summary["score"]
+    overall_critical_count = summary["critical_count"]
+    overall_warning_count = summary["warning_count"]
 
     return {
         "overall_status": overall_status,
+        "score": overall_score,
+        "critical_count": overall_critical_count,
+        "warning_count": overall_warning_count,
         "phase_a": phase_a,
         "phase_b": phase_b,
         "summary": summary,

@@ -1,15 +1,18 @@
 """
 Layer 1 Output Formatter
-=========================
+========================
 Transforms raw pipeline output into a clean, frontend-ready JSON structure.
 
 Final output structure:
-    - overall_status: highest severity across all tests
-    - summary: test count breakdown
+    - overall_status: weighted severity score-based status
+    - score: overall weighted score (0-3)
+    - summary: test count breakdown + aggregation details
     - key_facts: size
     - risks: critical (CRITICAL) and warning tests, ranked
     - no_issues: all SAFE tests
 """
+
+from engine.severity_aggregation import compute_test_based_score
 
 
 # Human-readable titles for each check_id
@@ -53,26 +56,21 @@ def format_final_output(raw_pipeline: dict) -> dict:
             data_loaded, shape, signals, logic, status
 
     Returns:
-        Frontend-ready dictionary with:
-            overall_status, summary, key_facts, risks, no_issues
+        Frontend-ready dictionary with weighted severity scoring:
+            overall_status, score, summary, key_facts, risks, no_issues
     """
     tests = raw_pipeline.get("logic", [])
     signals = raw_pipeline.get("signals", {})
+    total_columns = signals.get("cols", 1)
 
-    # --- Overall Status ---
-    statuses = [t.get("status") for t in tests]
-    critical_count = statuses.count("CRITICAL")
-    warning_count = statuses.count("WARNING")
-    safe_count = statuses.count("SAFE")
+    aggregation = compute_test_based_score(tests, total_columns)
 
-    if critical_count > 0:
-        overall_status = "CRITICAL"
-    elif warning_count > 0:
-        overall_status = "WARNING"
-    else:
-        overall_status = "HEALTHY"
+    overall_status = aggregation["status"]
+    score = aggregation["score"]
+    critical_count = aggregation["critical_count"]
+    warning_count = aggregation["warning_count"]
+    safe_count = aggregation["safe_count"]
 
-    # --- Key Facts ---
     key_facts = {
         "size": {
             "rows": signals.get("rows"),
@@ -81,7 +79,6 @@ def format_final_output(raw_pipeline: dict) -> dict:
         }
     }
 
-    # --- Categorize Tests ---
     critical = []
     warnings = []
     no_issues = []
@@ -97,14 +94,15 @@ def format_final_output(raw_pipeline: dict) -> dict:
         else:
             no_issues.append(entry)
 
-    # --- Build Final Output ---
     return {
         "overall_status": overall_status,
+        "score": score,
         "summary": {
-            "total_tests": len(tests),
+            "total_tests": aggregation["total_tests"],
             "critical": critical_count,
             "warning": warning_count,
             "safe": safe_count,
+            "aggregation": aggregation["details"],
         },
         "key_facts": key_facts,
         "risks": {
