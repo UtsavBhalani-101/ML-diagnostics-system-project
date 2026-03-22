@@ -10,6 +10,7 @@ export default function Header() {
 
   const navTabs = [
     { label: "How it Works", href: "/how-it-works" },
+    { label: "Docs", href: "/docs" },
     { label: "Diagnostics", href: "/diagnostics" },
     { label: "Models", href: "/models" },
   ];
