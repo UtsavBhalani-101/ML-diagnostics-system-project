@@ -73,16 +73,10 @@ export function DiagnosticsSessionProvider({ children }: { children: React.React
             return;
         }
 
-        // If the user is on the /diagnostics hub and has already completed Layer 1+,
-        // redirect them to the route matching their latest state.
-        if (pathname === "/diagnostics" && sessionStateRank[currentState] >= sessionStateRank.LAYER1_DONE) {
-            router.replace(getRouteForState(currentState));
-            return;
-        }
-
         // If the user is on a specific layer route, only redirect if they are NOT
         // allowed to view that layer yet (i.e. they haven't completed it).
         // This lets users freely navigate back to earlier layers they've already completed.
+        // Note: /diagnostics hub is always accessible — users may need to re-upload or start a new session.
         const targetLayer = layerForPathname(pathname);
         if (targetLayer && !canViewLayer(currentState, targetLayer)) {
             router.replace(getRouteForState(currentState));

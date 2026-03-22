@@ -39,9 +39,12 @@ export default function TargetColumnSelector() {
   const [modalOpen, setModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
+  const [fetchedForSession, setFetchedForSession] = useState<string | null>(null);
+
   // Fetch columns
   useEffect(() => {
-    if (columns.length > 0) {
+    // Re-fetch if the session changed (prevents stale columns from localStorage)
+    if (fetchedForSession === sessionId && columns.length > 0) {
       setLoading(false);
       return;
     }
@@ -53,9 +56,12 @@ export default function TargetColumnSelector() {
         return;
       }
 
+      setLoading(true);
+
       try {
         const res = await getDatasetColumns(sessionId);
         setColumns(res.columns, res.suggested_target);
+        setFetchedForSession(sessionId);
 
         if (res.suggested_target && !selectedTarget) {
           setSelectedTarget(res.suggested_target);

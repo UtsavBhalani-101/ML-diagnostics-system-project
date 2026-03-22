@@ -26,6 +26,9 @@ export default function DiagnosticsPage() {
     const setValidationError = useDiagnosticsStore((s) => s.setValidationError);
     const setAnalysisError = useDiagnosticsStore((s) => s.setAnalysisError);
     const applySession = useDiagnosticsStore((s) => s.applySession);
+    const setColumns = useDiagnosticsStore((s) => s.setColumns);
+    const setSelectedTarget = useDiagnosticsStore((s) => s.setSelectedTarget);
+    const setTargetConfirmed = useDiagnosticsStore((s) => s.setTargetConfirmed);
     const { transitionToLayer } = useLayerTransition();
 
     const handleFileValidated = (response: FileValidationResponse) => {
@@ -34,6 +37,11 @@ export default function DiagnosticsPage() {
             setViewState("error");
             return;
         }
+
+        // Clear stale columns/target from previous upload so they are re-fetched
+        setColumns([], "");
+        setSelectedTarget(null);
+        setTargetConfirmed(false);
 
         setUploadedFile(response);
         setValidationError(null);
@@ -66,6 +74,11 @@ export default function DiagnosticsPage() {
         }
 
         try {
+            // Clear stale columns/target before resetting
+            setColumns([], "");
+            setSelectedTarget(null);
+            setTargetConfirmed(false);
+
             const session = await resetSession(sessionId);
             applySession(session);
         } catch {
