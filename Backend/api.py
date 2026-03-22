@@ -160,7 +160,8 @@ class Layer4OutputResponse(BaseModel):
 
 class ModelResultItem(BaseModel):
     name: str
-    metrics: dict[str, float]
+    metrics: dict[str, Any]
+    status: str
 
 
 class VisualizationPayload(BaseModel):
@@ -180,8 +181,11 @@ class Layer5OutputResponse(BaseModel):
     warning: Optional[str] = None
     models: List[ModelResultItem]
     best_model: Optional[str] = None
+    best_model_valid: bool = False
     visualization: Optional[VisualizationPayload] = None
     insight: str
+    baseline_rmse: Optional[float] = None
+    target_std: Optional[float] = None
 
 
 def can_run_model(decision: str) -> bool:

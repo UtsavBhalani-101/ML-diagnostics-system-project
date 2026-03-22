@@ -1,12 +1,17 @@
 """
 Layer 5 — Conditional Modeling Pipeline
-========================================
+=======================================
 Runs fast baseline models on the dataset and returns a structured
 result with metrics, best-model pick, and a single visualization
 payload (confusion matrix for classification, residual plot for
 regression).  No hyperparameter tuning or cross-validation —
 runtime is kept intentionally short.
+
+Model validity rules:
+- R² >= 0 (model explains at least some variance)
+- RMSE < baseline_rmse (model beats mean prediction)
 """
+
 
 from __future__ import annotations
 
@@ -36,7 +41,8 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
 
-# ── Task detection ───────────────────────────────────────────────
+SEED = 42
+
 
 def _detect_task(target: pd.Series) -> str:
     """Heuristic: classify if boolean / object / categorical / low-cardinality integer."""
@@ -55,9 +61,8 @@ def _detect_task(target: pd.Series) -> str:
     return "regression"
 
 
-# ── Feature preprocessing ────────────────────────────────────────
-
 def _coerce_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Coerce datetime columns to numeric."""
     features = df.copy()
     for column in features.columns:
         if pd.api.types.is_datetime64_any_dtype(features[column]):
@@ -90,25 +95,29 @@ def _build_preprocessor(X: pd.DataFrame) -> ColumnTransformer:
     )
 
 
-# ── Model factories ──────────────────────────────────────────────
-
 def _classification_models() -> list[tuple[str, Any]]:
     return [
-        ("linear", LogisticRegression(max_iter=300, solver="liblinear", random_state=42)),
-        ("tree", RandomForestClassifier(n_estimators=80, max_depth=6, random_state=42)),
-        ("boosting", GradientBoostingClassifier(random_state=42)),
+        ("linear", LogisticRegression(max_iter=300, solver="liblinear", random_state=SEED)),
+        ("tree", RandomForestClassifier(n_estimators=80, max_depth=6, random_state=SEED)),
+        ("boosting", GradientBoostingClassifier(random_state=SEED)),
     ]
 
 
 def _regression_models() -> list[tuple[str, Any]]:
     return [
         ("linear", LinearRegression()),
-        ("tree", DecisionTreeRegressor(max_depth=6, random_state=42)),
-        ("boosting", GradientBoostingRegressor(random_state=42)),
+        ("tree", DecisionTreeRegressor(max_depth=6, random_state=SEED)),
+        ("boosting", GradientBoostingRegressor(random_state=SEED)),
     ]
 
 
-# ── Metric helpers ────────────────────────────────────────────────
+def _compute_baseline_rmse(y_train: pd.Series, y_test: pd.Series) -> tuple[float, float]:
+    """Compute baseline: predict mean of training target."""
+    baseline_prediction = y_train.mean()
+    baseline_rmse = sqrt(mean_squared_error(y_test, [baseline_prediction] * len(y_test)))
+    target_std = float(y_test.std())
+    return round(baseline_rmse, 4), round(target_std, 4)
+
 
 def _classification_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, float]:
     return {
@@ -117,15 +126,24 @@ def _classification_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, 
     }
 
 
-def _regression_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, float]:
+def _regression_metrics(
+    y_true: pd.Series, y_pred: np.ndarray, target_std: float, baseline_rmse: float
+) -> dict[str, float]:
     mse = mean_squared_error(y_true, y_pred)
+    rmse = sqrt(mse)
+    r2 = r2_score(y_true, y_pred)
+    normalized_rmse = round(rmse / target_std, 4) if target_std > 0 else None
+
+    is_valid = r2 >= 0 and rmse < baseline_rmse
+
     return {
-        "rmse": round(float(sqrt(mse)), 4),
-        "r2": round(float(r2_score(y_true, y_pred)), 4),
+        "rmse": round(float(rmse), 4),
+        "normalized_rmse": normalized_rmse,
+        "r2": round(float(r2), 4),
+        "baseline_rmse": baseline_rmse,
+        "status": "valid" if is_valid else "invalid",
     }
 
-
-# ── Train / test split ───────────────────────────────────────────
 
 def _split_data(
     X: pd.DataFrame,
@@ -133,13 +151,10 @@ def _split_data(
     task: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
     stratify = y if task == "classification" and y.nunique(dropna=True) > 1 else None
-    return train_test_split(X, y, test_size=0.2, random_state=42, stratify=stratify)
+    return train_test_split(X, y, test_size=0.2, random_state=SEED, stratify=stratify)
 
-
-# ── Visualization builders ───────────────────────────────────────
 
 def _build_confusion_matrix(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, Any]:
-    """Return a confusion-matrix payload with string labels and a matrix of counts."""
     labels = sorted(y_true.unique().tolist(), key=str)
     cm = confusion_matrix(y_true, y_pred, labels=labels)
     return {
@@ -151,11 +166,10 @@ def _build_confusion_matrix(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, 
 
 
 def _build_residual_plot(y_true: pd.Series, y_pred: np.ndarray, max_points: int = 200) -> dict[str, Any]:
-    """Return a residual-plot payload (sub-sampled if the test set is large)."""
     residuals = y_true.values - y_pred
     indices = np.arange(len(y_true))
     if len(indices) > max_points:
-        rng = np.random.RandomState(42)
+        rng = np.random.RandomState(SEED)
         indices = rng.choice(indices, size=max_points, replace=False)
         indices.sort()
 
@@ -175,55 +189,60 @@ def _build_residual_plot(y_true: pd.Series, y_pred: np.ndarray, max_points: int 
     }
 
 
-# ── Insight ───────────────────────────────────────────────────────
-
-def _insight(
-    status: str,
-    warning: str | None,
+def _generate_insight(
     task: str,
     results: list[dict[str, Any]],
     best_model: str | None,
+    all_invalid: bool,
 ) -> str:
-    if status == "BLOCK":
-        return "Diagnostics blocked modelling, so no benchmark models were executed."
-
     if not results:
         return "Baseline models could not be evaluated on the current dataset."
 
-    best = next((r for r in results if r["name"] == best_model), results[0])
+    if all_invalid:
+        return "No meaningful predictive signal detected. All models failed to beat the baseline."
+
+    valid_models = [r for r in results if r.get("status") == "valid"]
+
+    if not valid_models:
+        return "No meaningful predictive signal detected. All models failed to beat the baseline."
+
+    best = next((r for r in valid_models if r["name"] == best_model), valid_models[0])
+
+    if best_model == "tree" or best_model == "boosting":
+        return f"Non-linear patterns likely present. {best['name'].title()} performed best."
 
     if task == "classification":
-        metric_text = f"best weighted F1 = {best['metrics'].get('f1_score')}"
+        metric_text = f"F1 = {best['metrics'].get('f1_score')}"
     else:
-        metric_text = f"best R² = {best['metrics'].get('r2')}"
+        r2 = best['metrics'].get('r2')
+        nrmse = best['metrics'].get('normalized_rmse')
+        if r2 is not None and nrmse is not None:
+            metric_text = f"R² = {r2}, normalized RMSE = {nrmse}"
+        elif r2 is not None:
+            metric_text = f"R² = {r2}"
+        else:
+            metric_text = ""
 
-    prefix = "Proceed with caution. " if warning else ""
-    return f"{prefix}{best['name'].title()} performed best in this quick baseline benchmark ({metric_text})."
+    return f"{best['name'].title()} performed best ({metric_text})."
 
 
-def _pick_best(task: str, results: list[dict[str, Any]]) -> str | None:
-    if not results:
-        return None
+def _pick_best_valid(task: str, results: list[dict[str, Any]]) -> tuple[str | None, bool]:
+    """Pick best model from valid models only. Returns (model_name, all_invalid)."""
+    valid_models = [r for r in results if r.get("status") == "valid"]
+
+    if not valid_models:
+        return None, True
+
     if task == "classification":
-        return max(results, key=lambda r: r["metrics"].get("f1_score", float("-inf")))["name"]
-    return max(results, key=lambda r: r["metrics"].get("r2", float("-inf")))["name"]
+        return max(valid_models, key=lambda r: r["metrics"].get("f1_score", float("-inf")))["name"], False
+    return max(valid_models, key=lambda r: r["metrics"].get("r2", float("-inf")))["name"], False
 
-
-# ══════════════════════════════════════════════════════════════════
-#  PUBLIC API
-# ══════════════════════════════════════════════════════════════════
 
 def run_conditional_modeling(
     df: pd.DataFrame,
     target_column: str,
     decision: str,
 ) -> dict[str, Any]:
-    """
-    Run quick baseline models and return a structured result.
-
-    Returns a dict that matches the Layer5OutputResponse schema:
-        task, status, warning, models[], best_model, visualization, insight
-    """
     normalized_decision = str(decision).upper().strip()
 
     if normalized_decision == "BLOCK":
@@ -233,8 +252,11 @@ def run_conditional_modeling(
             "warning": "Data not suitable for modeling",
             "models": [],
             "best_model": None,
+            "best_model_valid": False,
             "visualization": None,
             "insight": "Diagnostics blocked modelling, so no benchmark models were executed.",
+            "baseline_rmse": None,
+            "target_std": None,
         }
 
     if target_column not in df.columns:
@@ -257,9 +279,13 @@ def run_conditional_modeling(
     preprocessor = _build_preprocessor(X)
     X_train, X_test, y_train, y_test = _split_data(X, y, task)
 
+    baseline_rmse = None
+    target_std = None
+    if task == "regression":
+        baseline_rmse, target_std = _compute_baseline_rmse(y_train, y_test)
+
     models: list[dict[str, Any]] = []
     best_predictions: np.ndarray | None = None
-    best_score = float("-inf")
 
     for model_name, estimator in model_specs:
         pipeline = Pipeline(
@@ -271,25 +297,22 @@ def run_conditional_modeling(
         pipeline.fit(X_train, y_train)
         predictions = pipeline.predict(X_test)
 
-        metrics = (
-            _classification_metrics(y_test, predictions)
-            if task == "classification"
-            else _regression_metrics(y_test, predictions)
-        )
+        if task == "classification":
+            metrics = _classification_metrics(y_test, predictions)
+            model_status = "valid"
+        else:
+            metrics = _regression_metrics(y_test, predictions, target_std, baseline_rmse)
+            model_status = metrics.get("status", "valid")
 
-        # Track best model for visualization
-        score = metrics.get("f1_score", metrics.get("r2", 0.0))
-        if score is not None and score > best_score:
-            best_score = score
+        if model_status == "valid":
             best_predictions = predictions
 
-        models.append({"name": model_name, "metrics": metrics})
+        models.append({"name": model_name, "metrics": metrics, "status": model_status})
 
-    best_model = _pick_best(task, models)
+    best_model, all_invalid = _pick_best_valid(task, models)
 
-    # Build visualization from the best model's predictions
     visualization: dict[str, Any] | None = None
-    if best_predictions is not None:
+    if best_predictions is not None and not all_invalid:
         if task == "classification":
             visualization = _build_confusion_matrix(y_test, best_predictions)
         else:
@@ -298,6 +321,10 @@ def run_conditional_modeling(
     warning: str | None = None
     if normalized_decision == "WARNING":
         warning = "Layer 4 flagged caution. Baseline models were run, but results should be interpreted carefully."
+    if all_invalid:
+        warning = "No models beat the baseline. The data may not contain a strong predictive signal."
+
+    insight = _generate_insight(task, models, best_model, all_invalid)
 
     return {
         "task": task,
@@ -305,6 +332,9 @@ def run_conditional_modeling(
         "warning": warning,
         "models": models,
         "best_model": best_model,
+        "best_model_valid": not all_invalid,
         "visualization": visualization,
-        "insight": _insight(normalized_decision, warning, task, models, best_model),
+        "insight": insight,
+        "baseline_rmse": baseline_rmse,
+        "target_std": target_std,
     }

@@ -222,14 +222,20 @@ function fmtMetric(key: string): string {
         f1_score: "F1 Score",
         rmse: "RMSE",
         r2: "R²",
+        normalized_rmse: "NRMSE",
     };
     return map[key] ?? key.toUpperCase();
 }
 
-function fmtValue(key: string, value: number | null): string {
+function fmtValue(key: string, value: number | string | null): string {
     if (value == null) return "—";
+    if (typeof value === "string") return value;
     if (key === "accuracy" || key === "f1_score") return `${(value * 100).toFixed(1)}%`;
     return value.toFixed(4);
+}
+
+function isNumericMetric(key: string): boolean {
+    return key !== "status" && key !== "baseline_rmse" && key !== "target_std";
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -293,7 +299,7 @@ export default function ModelsPage() {
     const palette = useMemo(() => (data ? decisionPalette(data.status) : null), [data]);
     const metricKeys = useMemo(() => {
         if (!data?.models?.length) return [];
-        return Object.keys(data.models[0]!.metrics);
+        return Object.keys(data.models[0]!.metrics).filter(isNumericMetric);
     }, [data]);
 
     /* ── Loading state ────────────────────────────────── */
@@ -438,14 +444,16 @@ export default function ModelsPage() {
                                 </thead>
                                 <tbody>
                                     {data.models.map((model: Layer5ModelResult) => {
-                                        const isBest = model.name === data.best_model;
+                                        const isBest = model.name === data.best_model && data.best_model_valid;
                                         return (
                                             <tr
                                                 key={model.name}
                                                 className={`border-b border-white/5 last:border-b-0 transition-colors ${
                                                     isBest
                                                         ? "bg-emerald-500/5"
-                                                        : "hover:bg-white/[0.02]"
+                                                        : model.status === "invalid"
+                                                          ? "opacity-60"
+                                                          : "hover:bg-white/[0.02]"
                                                 }`}
                                             >
                                                 <td className="py-4 pr-4">
@@ -462,13 +470,18 @@ export default function ModelsPage() {
                                                     </td>
                                                 ))}
                                                 <td className="py-4 pr-4 text-center">
-                                                    {isBest && (
-                                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-[11px] font-mono font-semibold uppercase tracking-wider">
-                                                            <Trophy className="size-3" />
-                                                            Best
-                                                        </span>
-                                                    )}
-                                                </td>
+                                                     {isBest && data.best_model_valid && (
+                                                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-[11px] font-mono font-semibold uppercase tracking-wider">
+                                                             <Trophy className="size-3" />
+                                                             Best
+                                                         </span>
+                                                     )}
+                                                     {model.status === "invalid" && (
+                                                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/15 text-red-400 text-[11px] font-mono font-semibold uppercase tracking-wider">
+                                                             Invalid
+                                                         </span>
+                                                     )}
+                                                 </td>
                                             </tr>
                                         );
                                     })}
@@ -479,7 +492,7 @@ export default function ModelsPage() {
                 </div>
 
                 {/* ── Best model callout ─────────────────────── */}
-                {data.best_model && (
+                {data.best_model && data.best_model_valid && (
                     <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-6 flex items-center gap-4">
                         <div className="size-12 rounded-full bg-emerald-500/15 border border-emerald-500/20 flex items-center justify-center shrink-0">
                             <Crown className="size-6 text-emerald-400" />
@@ -492,6 +505,15 @@ export default function ModelsPage() {
                                 {data.best_model}
                             </p>
                         </div>
+                    </div>
+                )}
+
+                {/* ── All invalid warning ─────────────────────── */}
+                {!data.best_model_valid && data.models.length > 0 && (
+                    <div className="rounded-xl border border-red-500/25 bg-red-500/5 p-5">
+                        <p className="text-sm font-mono text-red-300">
+                            All models failed to beat the baseline. No model was selected as best.
+                        </p>
                     </div>
                 )}
 
