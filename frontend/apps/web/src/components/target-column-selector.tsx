@@ -131,6 +131,9 @@ export default function TargetColumnSelector() {
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           className="relative z-10 w-full max-w-md bg-card border border-border rounded-xl shadow-2xl flex flex-col"
+          data-lenis-prevent
+          data-lenis-prevent-wheel
+          data-lenis-prevent-touch
           style={{ maxHeight: "80vh" }}
         >
           {/* Header */}
@@ -160,7 +163,7 @@ export default function TargetColumnSelector() {
 
           {/* Scrollable list */}
           <div
-            className="flex-1 min-h-0 overflow-y-auto px-4 pb-4"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4"
             style={{ maxHeight: "50vh" }}
           >
             <div className="space-y-1 pt-1">
