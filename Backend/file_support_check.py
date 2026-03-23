@@ -1,5 +1,7 @@
 import pandas as pd
 import io
+import os
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -11,6 +13,14 @@ SUPPORTED_EXTENSIONS = {
     '.parquet', '.feather', '.fea',
     '.pkl', '.pickle', '.h5', '.hdf5',
     '.sas7bdat', '.xport', '.sav', '.dta', '.orc', '.dat'
+}
+
+# Formats that require a real file path (they don't support BytesIO streams)
+_PATH_REQUIRED_EXTENSIONS = {
+    '.parquet', '.feather', '.fea',
+    '.h5', '.hdf5',
+    '.sas7bdat', '.xport',
+    '.sav', '.orc',
 }
 
 
@@ -76,6 +86,9 @@ def validate_and_load(file_content: bytes, filename: str) -> dict:
     """
     Validates and loads file bytes into a DataFrame (preview mode).
     
+    For formats that don't support BytesIO (Parquet, Feather, HDF5, etc.),
+    bytes are written to a temporary file which is used for reading instead.
+    
     Returns:
         dict with keys:
             - is_valid: bool
@@ -96,12 +109,21 @@ def validate_and_load(file_content: bytes, filename: str) -> dict:
         result["error"] = f"Unsupported file extension: {extension}"
         return result
     
-    # Create a stream from the bytes
-    stream = io.BytesIO(file_content)
+    tmp_path: str | None = None
 
     try:
+        # Formats that need a real file path get a temp file;
+        # everything else can use a BytesIO stream directly.
+        if extension in _PATH_REQUIRED_EXTENSIONS:
+            fd, tmp_path = tempfile.mkstemp(suffix=extension)
+            os.write(fd, file_content)
+            os.close(fd)
+            source = tmp_path
+        else:
+            source = io.BytesIO(file_content)
+
         # Use the helper function with preview mode
-        df = _load_dataframe_by_extension(stream, extension, preview_mode=True)
+        df = _load_dataframe_by_extension(source, extension, preview_mode=True)
         
         # If we got here, file is valid
         if df is not None:
@@ -112,6 +134,13 @@ def validate_and_load(file_content: bytes, filename: str) -> dict:
     except Exception as e:
         result["error"] = f"Pandas could not read this file: {str(e)}"
         return result
+    finally:
+        # Clean up temp file if one was created
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def get_supported_extensions() -> list[str]:

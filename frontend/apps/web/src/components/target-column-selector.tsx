@@ -116,7 +116,10 @@ export default function TargetColumnSelector() {
   // Modal (Portal)
   const Modal = () =>
     createPortal(
-      <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4">
+      <div
+        className="fixed inset-0 z-[99999] flex items-center justify-center p-4"
+        style={{ overflow: "hidden" }}
+      >
         {/* backdrop */}
         <div
           className="absolute inset-0 bg-background/80 backdrop-blur-sm"
@@ -127,12 +130,13 @@ export default function TargetColumnSelector() {
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          className="relative z-10 w-full max-w-md bg-card border border-border rounded-xl shadow-2xl overflow-hidden"
+          className="relative z-10 w-full max-w-md bg-card border border-border rounded-xl shadow-2xl flex flex-col"
+          style={{ maxHeight: "80vh" }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b border-border bg-card/50">
+          <div className="shrink-0 flex items-center justify-between p-4 border-b border-border bg-card">
             <h3 className="text-sm font-semibold text-foreground">Select Target Column</h3>
-            <button 
+            <button
               onClick={() => setModalOpen(false)}
               className="text-muted-foreground hover:text-foreground transition-colors"
             >
@@ -140,9 +144,9 @@ export default function TargetColumnSelector() {
             </button>
           </div>
 
-          <div className="p-4">
-            {/* Search */}
-            <div className="relative mb-3">
+          {/* Search - sticky inside scroll */}
+          <div className="shrink-0 px-4 pt-4 pb-2 bg-card">
+            <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <input
                 value={searchQuery}
@@ -152,23 +156,27 @@ export default function TargetColumnSelector() {
                 autoFocus
               />
             </div>
+          </div>
 
-            {/* List */}
-            <div className="max-h-80 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
+          {/* Scrollable list */}
+          <div
+            className="flex-1 min-h-0 overflow-y-auto px-4 pb-4"
+            style={{ maxHeight: "50vh" }}
+          >
+            <div className="space-y-1 pt-1">
               {filteredColumns.length === 0 ? (
                 <div className="px-3 py-4 text-sm text-muted-foreground font-mono text-center bg-secondary/20 rounded-lg border border-dashed border-border">
-                    No columns match "{searchQuery}"
+                  No columns match "{searchQuery}"
                 </div>
               ) : (
                 filteredColumns.map((col) => (
                   <button
                     key={col}
                     onClick={() => handleSelect(col)}
-                    className={`w-full text-left px-3 py-2.5 rounded-md cursor-pointer text-sm font-mono flex items-center justify-between transition-colors ${
-                      selectedTarget === col
+                    className={`w-full text-left px-3 py-2.5 rounded-md cursor-pointer text-sm font-mono flex items-center justify-between transition-colors ${selectedTarget === col
                         ? "bg-primary/10 text-primary font-medium"
                         : "text-foreground hover:bg-secondary/60"
-                    }`}
+                      }`}
                   >
                     <span className="truncate">{col}</span>
                     <div className="flex items-center gap-2 shrink-0">
@@ -236,24 +244,22 @@ export default function TargetColumnSelector() {
             type="button"
             onClick={() => setModalOpen(true)}
             disabled={targetConfirmed}
-            className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg border text-left transition-all duration-200 cursor-pointer ${
-              targetConfirmed
+            className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg border text-left transition-all duration-200 cursor-pointer ${targetConfirmed
                 ? "border-emerald-500/30 bg-emerald-500/5"
                 : modalOpen
-                ? "border-primary/50 bg-primary/5 ring-2 ring-primary/20"
-                : "border-border bg-secondary/30 hover:border-primary/30 hover:bg-secondary/50"
-            }`}
+                  ? "border-primary/50 bg-primary/5 ring-2 ring-primary/20"
+                  : "border-border bg-secondary/30 hover:border-primary/30 hover:bg-secondary/50"
+              }`}
           >
             <span
-              className={`text-sm font-mono truncate ${
-                selectedTarget
+              className={`text-sm font-mono truncate ${selectedTarget
                   ? "text-foreground font-medium"
                   : "text-muted-foreground"
-              }`}
+                }`}
             >
               {selectedTarget || "Select a column..."}
             </span>
-            
+
             <div className="flex items-center gap-2 shrink-0">
               {selectedTarget && suggestedTarget === selectedTarget && (
                 <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
@@ -264,9 +270,8 @@ export default function TargetColumnSelector() {
                 <CheckCircle className="size-4 text-emerald-500" />
               ) : (
                 <ChevronDown
-                  className={`size-4 text-muted-foreground transition-transform duration-200 ${
-                    modalOpen ? "rotate-180" : ""
-                  }`}
+                  className={`size-4 text-muted-foreground transition-transform duration-200 ${modalOpen ? "rotate-180" : ""
+                    }`}
                 />
               )}
             </div>
@@ -289,11 +294,10 @@ export default function TargetColumnSelector() {
           <button
             onClick={handleConfirm}
             disabled={!selectedTarget || confirming}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer ${
-              !selectedTarget || confirming
+            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer ${!selectedTarget || confirming
                 ? "bg-transparent text-muted-foreground opacity-70 cursor-not-allowed"
                 : "bg-primary text-white hover:bg-primary/90 shadow-sm"
-            }`}
+              }`}
           >
             {confirming ? (
               <>

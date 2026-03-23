@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, DragEvent, ChangeEvent } from "react";
+import { useState, useRef, useEffect, DragEvent, ChangeEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import clsx from "clsx";
 import {
@@ -54,6 +54,21 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
             : null
     );
     const inputRef = useRef<HTMLInputElement>(null);
+
+    // ── Sync local state when the global store resets (e.g. "New Session") ──
+    useEffect(() => {
+        if (storedStatus === "idle") {
+            setStatus("idle");
+            setFileName("");
+            setFileSize(0);
+            setProgress(0);
+            setErrorMessage("");
+            setValidationResponse(null);
+            if (inputRef.current) {
+                inputRef.current.value = "";
+            }
+        }
+    }, [storedStatus]);
 
     const formatFileSize = (bytes: number): string => {
         if (!bytes) return "0 Bytes";
@@ -269,7 +284,7 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
                                     type="file"
                                     hidden
                                     onChange={onSelect}
-                                    accept=".csv,.xlsx,.xls,.parquet,.json,.txt"
+                                    accept=".csv,.txt,.data,.tsv,.xlsx,.xls,.xlsm,.xlsb,.odf,.ods,.odt,.json,.html,.htm,.xml,.parquet,.feather,.fea,.pkl,.pickle,.h5,.hdf5,.sas7bdat,.xport,.sav,.dta,.orc,.dat"
                                 />
                             </div>
                         </motion.div>
