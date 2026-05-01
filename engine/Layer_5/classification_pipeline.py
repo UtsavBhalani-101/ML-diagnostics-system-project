@@ -29,9 +29,12 @@ from engine.Layer_5.shared import (
 # ── models ──────────────────────────────────────────────────────────────
 
 
-def _classification_models() -> list[tuple[str, Any]]:
+def _classification_models(n_classes: int = 2) -> list[tuple[str, Any]]:
+    # liblinear only supports binary classification.
+    # lbfgs supports both binary and multiclass (OvR / softmax).
+    solver = "liblinear" if n_classes == 2 else "lbfgs"
     return [
-        ("linear", LogisticRegression(max_iter=300, solver="liblinear", random_state=SEED)),
+        ("linear", LogisticRegression(max_iter=500, solver=solver, random_state=SEED)),
         ("tree", RandomForestClassifier(n_estimators=80, max_depth=6, random_state=SEED)),
         ("boosting", GradientBoostingClassifier(random_state=SEED)),
     ]
@@ -117,12 +120,13 @@ def run_classification_modeling(
     if y.nunique(dropna=True) < 2:
         raise ValueError("Target column must contain at least two distinct values for baseline modeling.")
 
-    model_specs = _classification_models()
+    n_classes = int(y.nunique(dropna=True))
+    model_specs = _classification_models(n_classes=n_classes)
     preprocessor = _build_preprocessor(X)
     X_train, X_test, y_train, y_test = _split_data(X, y, task="classification")
 
     models: list[dict[str, Any]] = []
-    best_predictions: np.ndarray | None = None
+    predictions_map: dict[str, np.ndarray] = {}
 
     for model_name, estimator in model_specs:
         pipeline = Pipeline(
@@ -137,14 +141,14 @@ def run_classification_modeling(
         metrics = _classification_metrics(y_test, predictions)
         model_status = "valid"
 
-        best_predictions = predictions
+        predictions_map[model_name] = predictions
         models.append({"name": model_name, "metrics": metrics, "status": model_status})
 
     best_model, all_invalid = _pick_best_classification(models)
 
     visualization: dict[str, Any] | None = None
-    if best_predictions is not None and not all_invalid:
-        visualization = _build_confusion_matrix(y_test, best_predictions)
+    if best_model and not all_invalid and best_model in predictions_map:
+        visualization = _build_confusion_matrix(y_test, predictions_map[best_model])
 
     normalized_decision = str(decision).upper().strip()
     warning: str | None = None
