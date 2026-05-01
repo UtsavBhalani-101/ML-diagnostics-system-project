@@ -236,6 +236,7 @@ app = FastAPI(
     title="ML Diagnostics API",
     description="Session-scoped API for validating and analyzing machine learning datasets",
     version="2.0.0",
+    redirect_slashes=False,
 )
 
 app.add_middleware(
@@ -331,10 +332,13 @@ async def supported_extensions() -> SupportedExtensionsResponse:
 
 @app.post("/validate-file", response_model=FileValidationResponse)
 async def validate_file(
-    session_id: str = Form(...),
-    file: UploadFile = File(...),
+    session_id: Optional[str] = Form(None),
+    file: Optional[UploadFile] = File(None),
 ) -> FileValidationResponse:
-    session = _require_session(session_id)
+    if file is None:
+        raise HTTPException(status_code=400, detail="No file provided. Upload the dataset as multipart field 'file'.")
+
+    session = _require_session(session_id.strip()) if session_id and session_id.strip() else session_manager.create_session()
 
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")

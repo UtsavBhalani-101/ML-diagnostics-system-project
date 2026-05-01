@@ -20,6 +20,10 @@ export const metadata: Metadata = {
     "data readiness",
   ],
   authors: [{ name: "Diagnostic Sys" }],
+  icons: {
+    icon: "/favicon.ico",
+    shortcut: "/favicon.ico",
+  },
   openGraph: {
     title: "Diagnostic System - Staging Area",
     description:
@@ -27,6 +31,7 @@ export const metadata: Metadata = {
     type: "website",
   },
 };
+
 
 export default function RootLayout({
   children,

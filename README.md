@@ -195,7 +195,9 @@ engine/
   main_engine.py
 
 frontend/
-  (Next.js or React application)
+  apps/
+    web/         # Next.js Application
+  packages/      # Shared configs and UI components
 
 uploads/
 results/
@@ -219,7 +221,7 @@ Internal diagnostic heuristics are implemented within the engine modules, split 
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn Backend.api:app --reload
+uvicorn Backend.api:app --reload --port 8100
 ```
 
 API available at: `http://127.0.0.1:8100`

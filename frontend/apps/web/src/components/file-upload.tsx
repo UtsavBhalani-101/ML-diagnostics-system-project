@@ -97,10 +97,6 @@ export default function FileUpload({ onFileValidated, onReset }: FileUploadProps
         }, 200);
 
         try {
-            if (!sessionId) {
-                throw new Error("No active session. Start a new session first.");
-            }
-
             const response = await validateFile(sessionId, file);
             clearInterval(progressInterval);
             setProgress(100);
